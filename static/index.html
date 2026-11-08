@@ -107,6 +107,7 @@
   .input-wrap input.password-input { padding-right:70px; }
   .password-toggle { position:absolute; top:50%; right:9px; margin:0; padding:5px 7px; border:0; background:transparent; color:#747f96; box-shadow:none; font-size:11px; transform:translateY(-50%); }
   .password-toggle:hover { background:#f1f0fb; color:var(--acc-dark); box-shadow:none; }
+  .caps-lock-hint { margin-top:6px; color:#8b5c0c; font-size:12px; }
   .auth-meta { display:flex; justify-content:space-between; gap:10px; margin:12px 0 4px; color:#828ca0; font-size:11px; }
   .primary-button { width:100%; min-height:46px; justify-content:space-between; padding:10px 15px; margin-top:18px; border-radius:10px; }
   .primary-button span:first-child { flex:1; text-align:center; padding-left:18px; }
@@ -163,6 +164,7 @@
   html[data-theme="dark"] .auth-tabs { background:#101729; }
   html[data-theme="dark"] .auth-tabs button[aria-selected="false"] { color:#c2cbe0; }
   html[data-theme="dark"] .input-icon, html[data-theme="dark"] .password-toggle { color:#a4b0c6; }
+  html[data-theme="dark"] .caps-lock-hint { color:#f4d37f; }
   html[data-theme="dark"] .flow-svg { background:#101729; }
   html[data-theme="dark"] .flow-node { fill:#192238; stroke:#8b80f6; }
   html[data-theme="dark"] .flow-label { fill:#e7ecf6; }
@@ -252,6 +254,7 @@
         <div class="input-wrap"><span class="input-icon" aria-hidden="true">@</span><input id="lUser" autocomplete="username" placeholder="Your username or email" required></div>
         <label for="lPass">Password</label>
         <div class="input-wrap"><span class="input-icon" aria-hidden="true">●</span><input id="lPass" class="password-input" type="password" autocomplete="current-password" placeholder="Enter your password" required><button class="password-toggle" type="button" data-password="lPass" aria-label="Show password">Show</button></div>
+        <div id="capsLockHint" class="caps-lock-hint hide" role="status" aria-live="polite">Caps Lock is on.</div>
         <div class="auth-meta"><span>Secure, role-based access</span><span>24-hour sessions</span></div>
         <button class="primary-button" type="submit"><span id="loginButtonLabel">Sign in</span><span aria-hidden="true">→</span></button>
       </form>
@@ -456,6 +459,14 @@ $('authView').querySelectorAll('[data-password]').forEach(button => {
     button.setAttribute('aria-label', reveal ? 'Hide password' : 'Show password');
   };
 });
+const loginPassword = $('lPass');
+function updateCapsLockHint(event) {
+  const capsLockOn = typeof event.getModifierState === 'function' && event.getModifierState('CapsLock');
+  $('capsLockHint').classList.toggle('hide', !capsLockOn);
+}
+loginPassword.addEventListener('keydown', updateCapsLockHint);
+loginPassword.addEventListener('keyup', updateCapsLockHint);
+loginPassword.addEventListener('blur', () => $('capsLockHint').classList.add('hide'));
 
 $('regForm').onsubmit = async e => {
   e.preventDefault();
@@ -472,6 +483,7 @@ $('regForm').onsubmit = async e => {
 };
 $('loginForm').onsubmit = async e => {
   e.preventDefault();
+  if ($('loginForm').getAttribute('aria-busy') === 'true') return;
   setAuthBusy('loginForm', true, 'loginButtonLabel', 'Sign in', 'Signing in…');
   say('authMsg','Checking your account…','warn');
   try {
