@@ -31,7 +31,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, StrictInt, field_validator
 
 BASE_DIR = Path(__file__).resolve().parent
 try:
@@ -507,7 +507,12 @@ class ProjectIn(BaseModel):
     @field_validator("description")
     @classmethod
     def _desc(cls, v: Optional[str]) -> Optional[str]:
-        return v.strip()[:1000] if v else None
+        if v is None:
+            return None
+        v = v.strip()
+        if len(v) > 1000:
+            raise ValueError("must be at most 1000 characters")
+        return v or None
 
 
 class ProjectMemberIn(BaseModel):
@@ -611,10 +616,14 @@ class DeveloperProfileIn(BaseModel):
     @field_validator("skills")
     @classmethod
     def _skills(cls, values: list[str]) -> list[str]:
+        if len(values) > 40:
+            raise ValueError("must contain at most 40 skills")
         cleaned = []
-        for value in values[:40]:
+        for value in values:
             skill = " ".join(value.split()).lower()
-            if skill and len(skill) <= 50 and skill not in cleaned:
+            if len(skill) > 50:
+                raise ValueError("each skill must be at most 50 characters")
+            if skill and skill not in cleaned:
                 cleaned.append(skill)
         return cleaned
 
@@ -624,13 +633,63 @@ class TaskUpdateIn(BaseModel):
     description: Optional[str] = None
     role: Optional[str] = None
     status: Optional[str] = None
-    story_points: Optional[int] = None
+    story_points: Optional[StrictInt] = None
     acceptance_criteria: Optional[str] = None
     required_skills: Optional[list[str]] = None
 
+    @field_validator("title")
+    @classmethod
+    def _title(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            raise ValueError("must not be empty")
+        value = value.strip()
+        if not 1 <= len(value) <= 200:
+            raise ValueError("must be 1-200 characters")
+        return value
+
+    @field_validator("description", "acceptance_criteria")
+    @classmethod
+    def _task_text(cls, value: Optional[str]) -> Optional[str]:
+        if value is not None and len(value) > 4000:
+            raise ValueError("must be at most 4000 characters")
+        return value.strip() if value is not None else None
+
+    @field_validator("role")
+    @classmethod
+    def _role(cls, value: Optional[str]) -> Optional[str]:
+        if value is None or value not in ("Frontend", "Backend", "QA"):
+            raise ValueError("must be Frontend, Backend or QA")
+        return value
+
+    @field_validator("status")
+    @classmethod
+    def _status(cls, value: Optional[str]) -> Optional[str]:
+        if value is None or value not in ("todo", "in_progress", "in_review", "done"):
+            raise ValueError("is not a valid task status")
+        return value
+
+    @field_validator("story_points")
+    @classmethod
+    def _story_points(cls, value: Optional[int]) -> Optional[int]:
+        if value is None or isinstance(value, bool) or value not in FIB:
+            raise ValueError("must be 1, 2, 3, 5, or 8")
+        return value
+
+    @field_validator("required_skills")
+    @classmethod
+    def _required_skills(cls, values: Optional[list[str]]) -> Optional[list[str]]:
+        if values is None:
+            raise ValueError("must be a list of at most 20 skills")
+        if len(values) > 20:
+            raise ValueError("must contain at most 20 skills")
+        for value in values:
+            if len(value.strip()) > 50:
+                raise ValueError("each skill must be at most 50 characters")
+        return [value.strip() for value in values]
+
 
 class PullRequestIn(BaseModel):
-    task_id: int
+    task_id: StrictInt
     title: str
     pr_number: Optional[str] = None
     created_at: Optional[str] = None
@@ -643,14 +702,52 @@ class PullRequestIn(BaseModel):
             raise ValueError("must be 3-200 characters")
         return value
 
+    @field_validator("task_id")
+    @classmethod
+    def _task_id(cls, value: int) -> int:
+        if isinstance(value, bool) or value <= 0:
+            raise ValueError("must be a positive ID")
+        return value
+
+    @field_validator("pr_number")
+    @classmethod
+    def _pr_number(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        value = value.strip()
+        if len(value) > 40:
+            raise ValueError("must be at most 40 characters")
+        return value or None
+
+    @field_validator("created_at")
+    @classmethod
+    def _created_at(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            return None
+        try:
+            datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            raise ValueError("must be an ISO 8601 timestamp")
+        return value
+
 
 class TaskAssignIn(BaseModel):
-    developer_id: int
+    developer_id: StrictInt
+
+    @field_validator("developer_id")
+    @classmethod
+    def _developer_id(cls, value: int) -> int:
+        if isinstance(value, bool) or value <= 0:
+            raise ValueError("must be a positive ID")
+        return value
 
 
 class PullRequestReviewIn(BaseModel):
     review_status: str
-    reviewer_id: Optional[int] = None
+    reviewer_id: Optional[StrictInt] = None
 
     @field_validator("review_status")
     @classmethod
@@ -659,9 +756,23 @@ class PullRequestReviewIn(BaseModel):
             raise ValueError("invalid review status")
         return value
 
+    @field_validator("reviewer_id")
+    @classmethod
+    def _reviewer_id(cls, value: Optional[int]) -> Optional[int]:
+        if value is not None and (isinstance(value, bool) or value <= 0):
+            raise ValueError("must be a positive ID")
+        return value
+
 
 class ReleaseNotesIn(BaseModel):
-    sprint_id: Optional[int] = None
+    sprint_id: Optional[StrictInt] = None
+
+    @field_validator("sprint_id")
+    @classmethod
+    def _sprint_id(cls, value: Optional[int]) -> Optional[int]:
+        if value is not None and (isinstance(value, bool) or value <= 0):
+            raise ValueError("must be a positive ID")
+        return value
 
 
 class UserRoleIn(BaseModel):
@@ -1986,22 +2097,12 @@ def update_task(task_id: int, body: TaskUpdateIn, user: dict = Depends(current_u
         raise HTTPException(400, "Provide at least one task field to update.")
     if "status" in changes:
         status = changes["status"]
-        if status not in KANBAN_TRANSITIONS:
-            raise HTTPException(422, "Invalid task status.")
         if status != task["status"] and status not in KANBAN_TRANSITIONS[task["status"]]:
             raise HTTPException(409, f"Task cannot move from {task['status']} to {status}.")
-    if "role" in changes and changes["role"] not in ("Frontend", "Backend", "QA"):
-        raise HTTPException(422, "Role must be Frontend, Backend or QA.")
-    if "story_points" in changes and changes["story_points"] not in FIB:
-        raise HTTPException(422, "Story points must be 1, 2, 3, 5, or 8.")
     for field in ("title", "description", "acceptance_criteria"):
         if field in changes and isinstance(changes[field], str):
             changes[field] = changes[field].strip()
-    if "title" in changes and not 1 <= len(changes["title"]) <= 200:
-        raise HTTPException(422, "Title must be 1-200 characters.")
     if "required_skills" in changes:
-        if not isinstance(changes["required_skills"], list) or len(changes["required_skills"]) > 20:
-            raise HTTPException(422, "Provide up to 20 required skills.")
         skills = list(dict.fromkeys(_canonical_skill(s) for s in changes["required_skills"] if isinstance(s, str) and s.strip()))
         changes.pop("required_skills")
         db.execute("DELETE FROM task_requirements WHERE task_id=?", (task_id,))
