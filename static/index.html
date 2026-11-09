@@ -342,7 +342,7 @@
           </div>
         </div>
         <div class="card" id="kanbanCard"><h2>Task Breakdown and Kanban (FR2 / FR6)</h2>
-          <p class="muted">Drag cards between columns. Status changes are validated and saved to SQLite.</p>
+          <p class="muted">The sizing agent splits requirements into Backend, Frontend, and QA tasks with Fibonacci estimates (1, 2, 3, 5, 8, 13). Thirteen-point items should be reviewed for further splitting. Drag cards between columns to update status.</p>
           <div id="boardBox" class="kanban"></div><div id="taskMsg"></div><details><summary>Task list</summary><div id="taskBox"></div></details>
         </div>
         <div class="card" id="matchingCard"><h2>Developer Skill Matching (FR3)</h2>
@@ -919,7 +919,7 @@ async function reportBug(task) {
 }
 async function editTask(task) {
   const title = prompt('Task title', task.title); if (title === null) return;
-  const points = Number(prompt('Fibonacci story points (1, 2, 3, 5, 8)', task.story_points));
+  const points = Number(prompt('Fibonacci story points (1, 2, 3, 5, 8, 13)', task.story_points));
   if (!points) return;
   try { await api('/api/tasks/' + task.id, { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({title,story_points:points}) });
     say('taskMsg', 'Task updated in SQLite.', 'ok'); await refreshProject();

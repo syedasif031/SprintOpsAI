@@ -43,9 +43,10 @@ class InputValidationTests(unittest.TestCase):
 
     def test_task_updates_validate_values_and_text_lengths(self):
         task = server.TaskUpdateIn.model_validate(
-            {"title": "  Build API  ", "status": "in_progress", "story_points": 3}
+            {"title": "  Build API  ", "status": "in_progress", "story_points": 13}
         )
         self.assertEqual(task.title, "Build API")
+        self.assertEqual(task.story_points, 13)
         for payload in (
             {"title": " "},
             {"title": "x" * 201},
@@ -53,6 +54,7 @@ class InputValidationTests(unittest.TestCase):
             {"status": "blocked"},
             {"role": "Unknown"},
             {"story_points": 4},
+            {"story_points": 7},
             {"story_points": True},
             {"description": "x" * 4001},
             {"acceptance_criteria": "x" * 4001},
