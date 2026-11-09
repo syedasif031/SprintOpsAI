@@ -168,6 +168,7 @@ CREATE TABLE IF NOT EXISTS generated_architectures (
 CREATE TABLE IF NOT EXISTS developer_profiles (
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     full_name TEXT NOT NULL,
+    github_username TEXT,
     experience_years INTEGER NOT NULL DEFAULT 0 CHECK (experience_years >= 0),
     availability TEXT NOT NULL DEFAULT 'available' CHECK (availability IN ('available','busy','unavailable')),
     updated_at TEXT NOT NULL
@@ -321,6 +322,7 @@ def init_db() -> None:
             },
             "risk_alerts": {"pull_request_id": "INTEGER REFERENCES pull_requests(id) ON DELETE SET NULL"},
             "risk_assessments": {"risk_source": "TEXT NOT NULL DEFAULT 'rule'"},
+            "developer_profiles": {"github_username": "TEXT"},
             "developer_skills": {"evidence": "TEXT"},
         }
         for table, columns in migrations.items():
@@ -599,6 +601,7 @@ class BugReportIn(BaseModel):
 
 class DeveloperProfileIn(BaseModel):
     full_name: str
+    github_username: Optional[str] = None
     experience_years: int = 0
     availability: str = "available"
     skills: list[str] = []
@@ -609,6 +612,18 @@ class DeveloperProfileIn(BaseModel):
         value = " ".join(value.split())
         if not 1 <= len(value) <= 120:
             raise ValueError("must be 1-120 characters")
+        return value
+
+    @field_validator("github_username")
+    @classmethod
+    def _github_username(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        value = value.strip().lstrip("@")
+        if not value:
+            return None
+        if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?", value):
+            raise ValueError("must be a valid GitHub username")
         return value
 
     @field_validator("experience_years")
@@ -638,6 +653,18 @@ class DeveloperProfileIn(BaseModel):
             if skill and skill not in cleaned:
                 cleaned.append(skill)
         return cleaned
+
+
+class GithubSkillSyncIn(BaseModel):
+    github_username: str
+
+    @field_validator("github_username")
+    @classmethod
+    def _github_username(cls, value: str) -> str:
+        value = value.strip().lstrip("@")
+        if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?", value):
+            raise ValueError("must be a valid GitHub username")
+        return value
 
 
 class TaskUpdateIn(BaseModel):
@@ -857,13 +884,15 @@ def parse_skill_list(value: Optional[str]) -> list[str]:
 
 
 def save_profile(db, user_id: int, full_name: str, experience_years: int = 0,
-                 availability: str = "available", skills: Optional[list[str]] = None) -> None:
+                 availability: str = "available", skills: Optional[list[str]] = None,
+                 github_username: Optional[str] = None) -> None:
     ts = now_iso()
     db.execute(
-        "INSERT INTO developer_profiles(user_id,full_name,experience_years,availability,updated_at) "
-        "VALUES(?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET full_name=excluded.full_name, "
+        "INSERT INTO developer_profiles(user_id,full_name,github_username,experience_years,availability,updated_at) "
+        "VALUES(?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET full_name=excluded.full_name, "
+        "github_username=COALESCE(excluded.github_username,developer_profiles.github_username), "
         "experience_years=excluded.experience_years, availability=excluded.availability, updated_at=excluded.updated_at",
-        (user_id, full_name, experience_years, availability, ts),
+        (user_id, full_name, github_username, experience_years, availability, ts),
     )
     if skills is not None:
         db.execute("DELETE FROM developer_skills WHERE user_id = ?", (user_id,))
@@ -1831,6 +1860,52 @@ def _canonical_skill(value: str) -> str:
     return SKILL_ALIASES.get(skill, skill)
 
 
+GITHUB_TOPIC_SKILLS = {
+    "fastapi": "fastapi", "django": "django", "flask": "flask",
+    "react": "react", "nextjs": "next.js", "next-js": "next.js",
+    "nodejs": "node.js", "node-js": "node.js", "express": "express",
+    "vue": "vue", "angular": "angular", "svelte": "svelte",
+    "postgresql": "sql", "postgres": "sql", "sqlite": "sql", "mysql": "sql",
+    "mongodb": "mongodb", "redis": "redis",
+    "docker": "docker", "kubernetes": "kubernetes",
+    "aws": "aws", "azure": "azure", "gcp": "gcp",
+    "pytest": "pytest", "github-actions": "github actions",
+    "spring-boot": "spring boot", "laravel": "laravel",
+    "machine-learning": "machine learning", "pytorch": "pytorch",
+    "tensorflow": "tensorflow", "flutter": "flutter", "dart": "dart",
+    "android": "android", "ios": "ios",
+}
+
+
+def extract_github_skills(repositories: list[dict]) -> dict[str, list[str]]:
+    """Extract conservative skill evidence from public repository languages and known topics."""
+    evidence: dict[str, list[str]] = {}
+    for repo in repositories:
+        if not isinstance(repo, dict) or repo.get("fork") or repo.get("archived"):
+            continue
+        repo_name = str(repo.get("full_name") or repo.get("name") or "public repository")[:120]
+        language = repo.get("language")
+        candidates = []
+        if isinstance(language, str) and language.strip():
+            candidates.append(_canonical_skill(language))
+        topics = repo.get("topics", [])
+        if isinstance(topics, list):
+            for topic in topics:
+                if isinstance(topic, str) and topic.lower() in GITHUB_TOPIC_SKILLS:
+                    candidates.append(_canonical_skill(GITHUB_TOPIC_SKILLS[topic.lower()]))
+        for skill in set(candidates):
+            if skill and len(skill) <= 50:
+                evidence.setdefault(skill, [])
+                if repo_name not in evidence[skill]:
+                    evidence[skill].append(repo_name)
+    return {skill: sorted(names) for skill, names in sorted(evidence.items())}
+
+
+def top_two_developer_matches(matches: list[dict]) -> list[dict]:
+    """Return the two highest-ranked candidates; rank_task_matches already sorts by fit/workload."""
+    return matches[:2]
+
+
 def infer_task_skills(task: dict, feature_text: str = "") -> list[str]:
     role = task.get("role", "Backend")
     context = " ".join((task.get("title", ""), task.get("description", ""), feature_text)).lower()
@@ -1877,9 +1952,12 @@ def rank_task_matches(db, task_id: int) -> list[dict]:
     ranked = []
     for candidate in candidates:
         skills = db.execute(
-            "SELECT skill,proficiency FROM developer_skills WHERE user_id=?", (candidate["id"],)
+            "SELECT skill,proficiency,source,evidence FROM developer_skills WHERE user_id=?",
+            (candidate["id"],),
         ).fetchall()
         profile = {_canonical_skill(row["skill"]): float(row["proficiency"]) / 5.0 for row in skills}
+        evidence_sources = sorted({str(row["source"]) for row in skills if row["source"]})
+        evidence_details = [str(row["evidence"]) for row in skills if row["evidence"]]
         if not profile:
             continue
         score = round(_cosine_similarity(requirements, profile) * 100, 2)
@@ -1897,7 +1975,8 @@ def rank_task_matches(db, task_id: int) -> list[dict]:
             "full_name": candidate["full_name"], "compatibility": score,
             "matched_skills": matched, "missing_skills": missing,
             "experience_years": candidate["experience_years"], "open_tasks": open_count,
-            "evidence_sources": ["manual profile"], "explanation": explanation,
+            "evidence_sources": evidence_sources or ["saved skill profile"],
+            "evidence_details": evidence_details[:10], "explanation": explanation,
         })
     ranked.sort(key=lambda item: (-item["compatibility"], item["open_tasks"], item["developer_id"]))
     ts = now_iso()
@@ -1940,10 +2019,15 @@ async def rank_task_matches_with_model(db, task_id: int) -> tuple[list[dict], bo
         return ranked, False, False
     candidates = []
     for item in ranked:
-        manual = db.execute(
-            "SELECT skill,proficiency FROM developer_skills WHERE user_id=?", (item["developer_id"],)
+        profile_rows = db.execute(
+            "SELECT skill,proficiency,source,evidence FROM developer_skills WHERE user_id=?",
+            (item["developer_id"],),
         ).fetchall()
-        evidence = [f"{row['skill']} proficiency {row['proficiency']} of 5" for row in manual]
+        evidence = [
+            f"{row['source']} skill {row['skill']} proficiency {row['proficiency']} of 5"
+            + (f"; {row['evidence']}" if row["evidence"] else "")
+            for row in profile_rows
+        ]
         candidates.append((item, "; ".join(evidence)))
     requirement_text = f"Task role: {task['role']}. Title: {task['title']}. Required skills: " + ", ".join(r["skill"] for r in req_rows)
     vectors = await asyncio.gather(
@@ -1967,7 +2051,7 @@ async def rank_task_matches_with_model(db, task_id: int) -> tuple[list[dict], bo
         evidence_payload = [
             {"developer_id": item["developer_id"], "score": item["compatibility"],
              "skills": item["matched_skills"], "missing": item["missing_skills"],
-             "sources": item["evidence_sources"],
+             "sources": item["evidence_sources"], "evidence": item.get("evidence_details", []),
              "experience_years": item["experience_years"], "open_tasks": item["open_tasks"]}
             for item in updated[:10]
         ]
@@ -2002,7 +2086,7 @@ async def rank_task_matches_with_model(db, task_id: int) -> tuple[list[dict], bo
 @app.get("/api/developers")
 def list_developers(user: dict = Depends(current_user), db=Depends(get_db)):
     rows = db.execute(
-        "SELECT u.id,u.username,p.full_name,p.experience_years,p.availability "
+        "SELECT u.id,u.username,p.full_name,p.github_username,p.experience_years,p.availability "
         "FROM users u JOIN developer_profiles p ON p.user_id=u.id WHERE u.role='developer' ORDER BY u.id"
     ).fetchall()
     result = []
@@ -2020,15 +2104,92 @@ def list_developers(user: dict = Depends(current_user), db=Depends(get_db)):
 def update_developer_profile(body: DeveloperProfileIn, user: dict = Depends(current_user), db=Depends(get_db)):
     if user["role"] not in ("developer", "qa_tester", "admin"):
         raise HTTPException(403, "Only developers and QA testers can manage a skill profile.")
-    save_profile(db, user["id"], body.full_name, body.experience_years, body.availability, body.skills)
-    return {"ok": True, "skills": body.skills}
+    save_profile(db, user["id"], body.full_name, body.experience_years, body.availability,
+                 body.skills, body.github_username)
+    return {"ok": True, "skills": body.skills, "github_username": body.github_username}
+
+
+@app.post("/api/developers/me/github-sync")
+async def sync_github_skills(body: GithubSkillSyncIn, user: dict = Depends(current_user), db=Depends(get_db)):
+    if user["role"] not in ("developer", "qa_tester", "admin"):
+        raise HTTPException(403, "Only developers and QA testers can import GitHub skill evidence.")
+
+    username = body.github_username
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "SprintOpsAI"}
+    try:
+        async with httpx.AsyncClient(timeout=8.0, trust_env=False, headers=headers) as client:
+            profile_response = await client.get(f"https://api.github.com/users/{username}")
+            if profile_response.status_code == 404:
+                raise HTTPException(404, "Public GitHub profile not found.")
+            if profile_response.status_code in (403, 429):
+                raise HTTPException(429, "GitHub API rate limit reached. Try again later.")
+            profile_response.raise_for_status()
+            profile = profile_response.json()
+            if profile.get("type") != "User":
+                raise HTTPException(422, "Enter a GitHub user account, not an organization.")
+            repos_response = await client.get(
+                f"https://api.github.com/users/{username}/repos",
+                params={"per_page": 100, "sort": "updated", "type": "owner"},
+            )
+            if repos_response.status_code in (403, 429):
+                raise HTTPException(429, "GitHub API rate limit reached. Try again later.")
+            repos_response.raise_for_status()
+            repositories = repos_response.json()
+            if not isinstance(repositories, list):
+                raise HTTPException(502, "GitHub returned an unexpected repository response.")
+    except HTTPException:
+        raise
+    except httpx.HTTPStatusError as exc:
+        raise HTTPException(502, f"GitHub API returned HTTP {exc.response.status_code}.")
+    except (httpx.RequestError, ValueError):
+        raise HTTPException(502, "Could not reach GitHub. Please try again.")
+
+    public_repositories = [
+        item for item in repositories
+        if isinstance(item, dict) and not item.get("fork") and not item.get("archived")
+    ]
+    skill_evidence = extract_github_skills(public_repositories)
+    canonical_username = str(profile.get("login") or username)
+
+    profile_row = db.execute(
+        "SELECT user_id FROM developer_profiles WHERE user_id=?", (user["id"],)
+    ).fetchone()
+    if profile_row:
+        db.execute(
+            "UPDATE developer_profiles SET github_username=?,updated_at=? WHERE user_id=?",
+            (canonical_username, now_iso(), user["id"]),
+        )
+    else:
+        save_profile(db, user["id"], user.get("full_name") or user["username"],
+                     github_username=canonical_username)
+
+    if skill_evidence:
+        db.execute("DELETE FROM developer_skills WHERE user_id=? AND source='github'", (user["id"],))
+        for skill, repo_names in skill_evidence.items():
+            proficiency = min(4, 2 + int(len(repo_names) >= 2) + int(len(repo_names) >= 5))
+            evidence = "Public GitHub repositories: " + ", ".join(repo_names[:5])
+            db.execute(
+                "INSERT OR IGNORE INTO developer_skills(user_id,skill,proficiency,source,evidence,created_at) "
+                "VALUES(?,?,?,'github',?,?)",
+                (user["id"], skill, proficiency, evidence, now_iso()),
+            )
+
+    return {
+        "github_username": canonical_username,
+        "profile_url": f"https://github.com/{canonical_username}",
+        "repository_count": len(public_repositories),
+        "imported_count": len(skill_evidence),
+        "skills": sorted(skill_evidence),
+        "message": "Imported evidence from public repository languages and recognized topics. It is not a verified proficiency score.",
+    }
 
 
 @app.get("/api/tasks/{task_id}/matches")
 async def get_task_matches(task_id: int, user: dict = Depends(current_user), db=Depends(get_db)):
     task = _task_row(db, task_id)
     _project_for_user(db, task["project_id"], user)
-    return (await rank_task_matches_with_model(db, task_id))[0]
+    matches = (await rank_task_matches_with_model(db, task_id))[0]
+    return top_two_developer_matches(matches)
 
 
 @app.post("/api/tasks/{task_id}/assign")
@@ -2060,6 +2221,47 @@ def assign_task(task_id: int, body: TaskAssignIn, user: dict = Depends(require_r
     )
     return {"task_id": task_id, "developer_id": body.developer_id,
             "compatibility": match["compatibility"], "explanation": match["explanation"]}
+
+
+def maybe_generate_release_notes_for_completed_sprint(db, project_id: int, sprint_id: int,
+                                                       actor_user_id: int) -> Optional[dict]:
+    sprint = db.execute(
+        "SELECT * FROM sprints WHERE id=? AND project_id=?", (sprint_id, project_id)
+    ).fetchone()
+    if not sprint:
+        return None
+    counts = db.execute(
+        "SELECT COUNT(*) AS total, SUM(CASE WHEN status!='done' THEN 1 ELSE 0 END) AS unfinished "
+        "FROM tasks WHERE sprint_id=?",
+        (sprint_id,),
+    ).fetchone()
+    if not counts or not counts["total"] or counts["unfinished"]:
+        return None
+    project = db.execute("SELECT name FROM projects WHERE id=?", (project_id,)).fetchone()
+    if not project:
+        return None
+    tasks = [dict(row) for row in db.execute(
+        "SELECT title,description,role,story_points,acceptance_criteria FROM tasks "
+        "WHERE sprint_id=? AND status='done' ORDER BY id",
+        (sprint_id,),
+    ).fetchall()]
+    content = make_release_notes(project["name"], sprint, tasks)
+    existing = db.execute(
+        "SELECT id FROM release_notes WHERE project_id=? AND sprint_id=? ORDER BY id DESC LIMIT 1",
+        (project_id, sprint_id),
+    ).fetchone()
+    if existing:
+        note_id = existing["id"]
+        db.execute(
+            "UPDATE release_notes SET content=?,created_by=?,created_at=? WHERE id=?",
+            (content, actor_user_id, now_iso(), note_id),
+        )
+    else:
+        note_id = db.execute(
+            "INSERT INTO release_notes(project_id,sprint_id,content,created_by,created_at) VALUES(?,?,?,?,?)",
+            (project_id, sprint_id, content, actor_user_id, now_iso()),
+        ).lastrowid
+    return {"id": note_id, "sprint_id": sprint_id, "content": content, "task_count": len(tasks)}
 
 
 @app.patch("/api/tasks/{task_id}")
@@ -2094,9 +2296,15 @@ def update_task(task_id: int, body: TaskUpdateIn, user: dict = Depends(current_u
             "INSERT INTO task_activity(task_id,actor_user_id,old_status,new_status,details,created_at) VALUES(?,?,?,?,?,?)",
             (task_id, user["id"], task["status"], changes["status"], "Kanban/task status update", now_iso()),
         )
+    automatic_release_notes = None
+    if changes.get("status") == "done" and changes.get("status") != task["status"]:
+        automatic_release_notes = maybe_generate_release_notes_for_completed_sprint(
+            db, task["project_id"], task["sprint_id"], user["id"]
+        )
     updated = _task_row(db, task_id)
     return {"id": task_id, "title": updated["title"], "status": updated["status"],
-            "story_points": updated["story_points"]}
+            "story_points": updated["story_points"],
+            "automatic_release_notes": automatic_release_notes}
 
 
 @app.post("/api/tasks/{task_id}/bugs", status_code=201)
