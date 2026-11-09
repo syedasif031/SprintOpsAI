@@ -18,6 +18,7 @@ class SignInFlowTests(unittest.IsolatedAsyncioTestCase):
     password = "SigninPass2026"
 
     async def asyncSetUp(self):
+        server.init_db()
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=server.app),
             base_url="http://test",
