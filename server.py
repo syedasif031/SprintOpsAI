@@ -1956,7 +1956,10 @@ def rank_task_matches(db, task_id: int) -> list[dict]:
             "SELECT skill,proficiency,source,evidence FROM developer_skills WHERE user_id=?",
             (candidate["id"],),
         ).fetchall()
-        profile = {_canonical_skill(row["skill"]): float(row["proficiency"]) / 5.0 for row in skills}
+        profile = {}
+        for row in skills:
+            skill_name = _canonical_skill(row["skill"])
+            profile[skill_name] = max(profile.get(skill_name, 0.0), float(row["proficiency"]) / 5.0)
         evidence_sources = sorted({str(row["source"]) for row in skills if row["source"]})
         evidence_details = [str(row["evidence"]) for row in skills if row["evidence"]]
         if not profile:

@@ -25,5 +25,5 @@ When the final unfinished task in a sprint is moved to Done, SprintOps AI genera
 Run the developer/risk regression tests with:
 
 ```bash
-python -m unittest tests.test_developer_risk
+python -m unittest discover -s tests -p test_developer_risk.py
 ```
