@@ -1,0 +1,4 @@
+# Optional dependencies for the RAG and multi-agent architecture pipeline.
+# The application falls back to keyword retrieval and sequential orchestration if omitted.
+chromadb>=0.5.0
+langgraph>=0.2.0

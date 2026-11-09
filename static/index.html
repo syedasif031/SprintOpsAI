@@ -321,7 +321,7 @@
         <div class="card" id="workspaceCard"><h2>Architecture</h2>
           <div class="row arch-toolbar">
             <button class="ghost" data-tab="overview">Overview</button><button class="ghost" data-tab="ddl">Data model</button>
-            <button class="ghost" data-tab="eps">API</button><button class="ghost" data-tab="mer">Flowchart</button>
+            <button class="ghost" data-tab="erd">ERD</button><button class="ghost" data-tab="eps">API</button><button class="ghost" data-tab="mer">Flowchart</button>
             <span class="toolbar-spacer"></span><button class="ghost" id="dlPdfBtn">Download SRS PDF</button>
             <button class="ghost" id="dlMdBtn">Markdown</button>
           </div>
@@ -333,6 +333,7 @@
           <div id="archReview" class="hide">
             <p class="msg warn">Review and edit this architecture before approving it to generate the sprint tasks.</p>
             <label>SQL schema</label><textarea id="editDdl"></textarea>
+            <label>ER diagram source</label><textarea id="editErd"></textarea>
             <label>Endpoint descriptions (JSON)</label><textarea id="editEndpoints"></textarea>
             <label>Mermaid flowchart source</label><textarea id="editMermaid"></textarea>
             <div class="arch-actions"><button class="ghost" type="button" id="saveArchBtn">Save architecture edits</button>
@@ -571,7 +572,7 @@ $('genForm').onsubmit = async e => {
     watchAgentRuns();
     const d = await api('/api/projects/' + project.id + '/generate', { method: 'POST', body: fd });
     lastArch = d.architecture; lastArchSpec = d.specification_text || ''; lastArchId = d.architecture_id; lastArchStatus = d.status; lastSrs = d.srs_id;
-    $('editDdl').value = lastArch.ddl; $('editEndpoints').value = JSON.stringify(lastArch.endpoints, null, 2); $('editMermaid').value = lastArch.mermaid;
+    $('editDdl').value = lastArch.ddl; $('editErd').value = lastArch.erd_mermaid || ''; $('editEndpoints').value = JSON.stringify(lastArch.endpoints, null, 2); $('editMermaid').value = lastArch.mermaid;
     say('genMsg', d.notice || 'Architecture saved. Review and approve it before sprint generation.', d.used_fallback ? 'warn' : 'ok');
     renderArch(); await pollAgents(); await loadDb();
   } catch (err) { say('genMsg', err.message, 'err'); }
@@ -632,6 +633,10 @@ function renderArch() {
     }
     box.append(summary);
   } else if (tab === 'ddl') box.append(el('pre', {}, lastArch.ddl || 'No SQL schema was generated.'));
+  else if (tab === 'erd') {
+    renderMermaidDiagram(lastArch.erd_mermaid || '', diagram);
+    box.append(el('details', { class: 'arch-requirement' }, el('summary', {}, 'Show ER diagram source'), el('pre', {}, lastArch.erd_mermaid || 'No ER diagram source was generated.')));
+  }
   else if (tab === 'mer') {
     renderMermaidDiagram(lastArch.mermaid || '', diagram);
     box.append(el('details', { class: 'arch-requirement' }, el('summary', {}, 'Show Mermaid source'), el('pre', {}, lastArch.mermaid || 'No flowchart source was generated.')));
@@ -661,8 +666,8 @@ function renderMermaidDiagram(source, target) {
     }
     edgePattern.lastIndex = 0;
   }
-  if (nodes.size < 2 || !edges.length) {
-    target.append(el('div', { class: 'msg warn' }, 'This flowchart needs at least two connected steps. The source remains available below for review.'));
+  if (nodes.size < 1) {
+    target.append(el('div', { class: 'msg warn' }, 'This diagram does not contain any renderable tables or steps. The source remains available below for review.'));
     return;
   }
   const outgoing = new Map([...nodes.keys()].map(id => [id, []]));
@@ -755,7 +760,7 @@ async function loadArchitecture() {
     const row = await api('/api/projects/' + project.id + '/architectures/latest');
     if (!row) { lastArch = null; lastArchSpec = ''; lastArchId = null; lastArchStatus = null; renderArch(); return; }
     lastArch = row.architecture; lastArchSpec = row.specification_text || ''; lastArchId = row.id; lastArchStatus = row.status;
-    $('editDdl').value = lastArch.ddl; $('editEndpoints').value = JSON.stringify(lastArch.endpoints, null, 2); $('editMermaid').value = lastArch.mermaid;
+    $('editDdl').value = lastArch.ddl; $('editErd').value = lastArch.erd_mermaid || ''; $('editEndpoints').value = JSON.stringify(lastArch.endpoints, null, 2); $('editMermaid').value = lastArch.mermaid;
     renderArch();
   } catch (err) { say('appMsg', 'Could not load the latest architecture: ' + err.message, 'err'); }
 }
@@ -764,7 +769,7 @@ $('saveArchBtn').onclick = async () => {
   try {
     const endpoints = JSON.parse($('editEndpoints').value);
     const data = await api('/api/architectures/' + lastArchId, { method:'PUT', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({ ddl:$('editDdl').value, endpoints, mermaid:$('editMermaid').value }) });
+      body:JSON.stringify({ ddl:$('editDdl').value, erd_mermaid:$('editErd').value, endpoints, mermaid:$('editMermaid').value }) });
     lastArch = data.architecture; say('archReviewMsg','Architecture edits saved.','ok'); renderArch();
   } catch (err) { say('archReviewMsg',err.message,'err'); }
 };

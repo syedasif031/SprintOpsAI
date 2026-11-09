@@ -21,6 +21,7 @@ import subprocess
 import tempfile
 import time
 import zipfile
+from architecture_agent import ddl_to_erd_flowchart, run_architecture_agent
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -531,6 +532,7 @@ class ArchitectureUpdateIn(BaseModel):
     ddl: str
     endpoints: list[dict]
     mermaid: str
+    erd_mermaid: Optional[str] = None
 
     @field_validator("ddl")
     @classmethod
@@ -561,6 +563,16 @@ class ArchitectureUpdateIn(BaseModel):
         value = value.strip()
         if len(value) > 20000 or not value.startswith(("flowchart", "graph")):
             raise ValueError("must be a Mermaid flowchart within the size limit")
+        return value
+
+    @field_validator("erd_mermaid")
+    @classmethod
+    def _erd_mermaid(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        value = value.strip()
+        if len(value) > 20000 or not value.startswith(("flowchart", "graph")):
+            raise ValueError("must be an ER diagram flowchart within the size limit")
         return value
 
 
@@ -1303,7 +1315,7 @@ def fallback_architecture(text: str) -> dict:
             lines.append(f"    {node} --> MESSAGING[Email or SMS provider]")
     return {"overview": overview, "components": components, "assumptions": assumptions,
             "security_considerations": security, "ddl": ddl, "endpoints": endpoints,
-            "mermaid": "\n".join(lines)}
+            "mermaid": "\n".join(lines), "erd_mermaid": ddl_to_erd_flowchart(ddl)}
 
 
 def fallback_tasks(text: str, architecture: Optional[dict] = None) -> list:
@@ -1372,59 +1384,20 @@ async def _call_model(port: int, model: str, prompt: str):
 
 
 async def agent_architecture(text: str):
-    prompt = (
-        "Act as a principal software architect preparing a reviewable production design. "
-        "Return one valid JSON object only with keys overview (one concise paragraph), "
-        "components ([{name,responsibility}]), assumptions ([short, explicit items]), "
-        "security_considerations ([specific controls]), ddl (one SQL string), "
-        "endpoints ([{method,path,summary}]), and mermaid (a flowchart TD string).\n"
-        "Design rules: stay inside the supplied requirement; mark unknown business rules as assumptions; "
-        "use normalized tables with primary keys, foreign keys, uniqueness and sensible CHECK constraints; "
-        "never store passwords, tokens, or card numbers in plain text; use integer minor currency units; "
-        "use resource-oriented endpoints with useful summaries; show actor, client, API/auth, business services, "
-        "data store, and only external providers the feature actually needs in the flowchart. Use simple node IDs "
-        "and square-bracket labels with explicit arrow lines. Avoid generic placeholders when the requirement "
-        "provides domain terms. Do not claim an integration is configured when it is only proposed.\n"
-        "Feature requirement:\n" + text
-    )
     try:
-        data = await _call_model(ARCH_MODEL[1], ARCH_MODEL[0], prompt)
-        if not isinstance(data, dict):
-            return None
-        eps = []
-        for endpoint in data.get("endpoints", []) if isinstance(data.get("endpoints"), list) else []:
-            if not isinstance(endpoint, dict):
-                continue
-            method = str(endpoint.get("method", "")).strip().upper()
-            path = str(endpoint.get("path", "")).strip()
-            summary = str(endpoint.get("summary", "")).strip()
-            if method in ("GET", "POST", "PUT", "PATCH", "DELETE") and path.startswith("/") and summary:
-                eps.append({"method": method, "path": path[:250], "summary": summary[:300]})
-        mermaid = str(data.get("mermaid", "")).strip()
-        if (not isinstance(data.get("ddl"), str) or not ddl_is_valid(data["ddl"])
-                or len(eps) < 2 or len(mermaid) > 20000
-                or not mermaid.startswith(("flowchart", "graph")) or "-->" not in mermaid):
-            return None
-        defaults = fallback_architecture(text)
-        raw_components = data.get("components") if isinstance(data.get("components"), list) else []
-        components = [{"name": str(item["name"]).strip()[:100],
-                       "responsibility": str(item["responsibility"]).strip()[:400]}
-                      for item in raw_components[:14] if isinstance(item, dict)
-                      and str(item.get("name", "")).strip() and str(item.get("responsibility", "")).strip()]
-        raw_assumptions = data.get("assumptions") if isinstance(data.get("assumptions"), list) else []
-        raw_security = data.get("security_considerations") if isinstance(data.get("security_considerations"), list) else []
-        assumptions = [str(item).strip()[:400] for item in raw_assumptions if str(item).strip()][:8]
-        security = [str(item).strip()[:400] for item in raw_security if str(item).strip()][:8]
-        return {
-            "overview": str(data.get("overview") or defaults["overview"]).strip()[:1600],
-            "components": components or defaults["components"],
-            "assumptions": assumptions or defaults["assumptions"],
-            "security_considerations": security or defaults["security_considerations"],
-            "ddl": data["ddl"].strip(), "endpoints": eps[:30], "mermaid": mermaid,
-        }
+        return await run_architecture_agent(
+            requirement=text,
+            local_model_call=_call_model,
+            model_name=ARCH_MODEL[0],
+            model_port=ARCH_MODEL[1],
+            embedding_model=EMBED_MODEL[0],
+            embedding_port=EMBED_MODEL[1],
+            timeout=MODEL_TIMEOUT,
+            validate_ddl=ddl_is_valid,
+            fallback_builder=fallback_architecture,
+        )
     except Exception:
         return None
-
 
 async def agent_tasks(text: str, architecture: Optional[dict] = None):
     architecture_context = json.dumps(architecture or {}, ensure_ascii=False)[:12000]
@@ -1500,7 +1473,8 @@ def build_srs_markdown(project_name: str, requirement: str, arch: dict, tasks: l
               "## 5. Architecture components", "", "| Component | Responsibility |", "|---|---|"]
     lines.extend(f"| {_md_cell(item.get('name'))} | {_md_cell(item.get('responsibility'))} |" for item in arch.get("components", []))
     lines += ["", "## 6. Data model and API contract", "", "### Relational schema", "", "```sql",
-              arch.get("ddl", "-- Review the generated schema."), "```", "", "### API endpoints", "",
+              arch.get("ddl", "-- Review the generated schema."), "```", "", "### Entity relationship diagram", "", "```mermaid",
+              arch.get("erd_mermaid", ddl_to_erd_flowchart(arch.get("ddl", ""))), "```", "", "### API endpoints", "",
               "| Method | Path | Purpose |", "|---|---|---|"]
     if endpoints:
         lines.extend(f"| {_md_cell(item.get('method'))} | {_md_cell(item.get('path'))} | {_md_cell(item.get('summary'))} |" for item in endpoints)
@@ -1668,6 +1642,8 @@ def latest_architecture(project_id: int, user: dict = Depends(current_user), db=
         return None
     result = dict(row)
     result["architecture"] = json.loads(result.pop("architecture_json"))
+    if not result["architecture"].get("erd_mermaid"):
+        result["architecture"]["erd_mermaid"] = ddl_to_erd_flowchart(result["architecture"].get("ddl", ""))
     return result
 
 
@@ -1685,7 +1661,8 @@ def update_architecture(architecture_id: int, body: ArchitectureUpdateIn,
     if row["status"] != "pending_review":
         raise HTTPException(409, "Only an architecture awaiting review can be edited.")
     architecture = json.loads(row["architecture_json"])
-    architecture.update({"ddl": body.ddl, "endpoints": body.endpoints, "mermaid": body.mermaid})
+    architecture.update({"ddl": body.ddl, "endpoints": body.endpoints, "mermaid": body.mermaid,
+                          "erd_mermaid": body.erd_mermaid or ddl_to_erd_flowchart(body.ddl)})
     db.execute("UPDATE generated_architectures SET architecture_json=? WHERE id=?",
                (json.dumps(architecture), architecture_id))
     srs = build_srs_markdown(project["name"], row["content"], architecture, [], bool(row["used_fallback"]))
