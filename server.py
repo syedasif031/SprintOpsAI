@@ -895,7 +895,8 @@ def save_profile(db, user_id: int, full_name: str, experience_years: int = 0,
         (user_id, full_name, github_username, experience_years, availability, ts),
     )
     if skills is not None:
-        db.execute("DELETE FROM developer_skills WHERE user_id = ?", (user_id,))
+        # Manual profile edits must not erase separately imported GitHub evidence.
+        db.execute("DELETE FROM developer_skills WHERE user_id=? AND source='manual'", (user_id,))
         for skill in skills:
             db.execute(
                 "INSERT OR IGNORE INTO developer_skills(user_id,skill,proficiency,source,evidence,created_at) VALUES(?,?,?,?,?,?)",
@@ -2163,8 +2164,8 @@ async def sync_github_skills(body: GithubSkillSyncIn, user: dict = Depends(curre
         save_profile(db, user["id"], user.get("full_name") or user["username"],
                      github_username=canonical_username)
 
+    db.execute("DELETE FROM developer_skills WHERE user_id=? AND source='github'", (user["id"],))
     if skill_evidence:
-        db.execute("DELETE FROM developer_skills WHERE user_id=? AND source='github'", (user["id"],))
         for skill, repo_names in skill_evidence.items():
             proficiency = min(4, 2 + int(len(repo_names) >= 2) + int(len(repo_names) >= 5))
             evidence = "Public GitHub repositories: " + ", ".join(repo_names[:5])

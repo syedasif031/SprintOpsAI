@@ -1073,7 +1073,6 @@ $('syncGithubSkillsBtn').onclick=async()=>{
   try {
     const result=await api('/api/developers/me/github-sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({github_username})});
     $('githubUsername').value=result.github_username;
-    if(result.skills.length) $('profileSkills').value=[...new Set([...$('profileSkills').value.split(',').map(s=>s.trim()).filter(Boolean),...result.skills])].join(', ');
     say('githubSyncMsg','Imported '+result.imported_count+' skill signals from '+result.repository_count+' public repositories. These are evidence signals, not verified proficiency.','ok');
     await loadDevelopers();
   } catch(err) { say('githubSyncMsg',err.message,'err'); }
