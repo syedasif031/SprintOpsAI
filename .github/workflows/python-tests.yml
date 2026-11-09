@@ -1,9 +1,9 @@
 name: Python regression tests
 
 on:
-  pull_request:
+  push:
     branches:
-      - main
+      - feature/titas-developer-risk-analysis
   workflow_dispatch:
 
 permissions:
