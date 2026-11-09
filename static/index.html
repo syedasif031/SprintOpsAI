@@ -382,6 +382,10 @@
             <div class="inline"><div><label>Years of experience</label><input id="profileYears" type="number" min="0" max="60" value="0"></div>
             <div><label>Availability</label><select id="profileAvailability"><option>available</option><option>busy</option><option>unavailable</option></select></div></div>
             <label>Skills, comma separated</label><input id="profileSkills" placeholder="Python, FastAPI, SQL">
+            <label>Public GitHub username</label>
+            <div class="inline"><input id="githubUsername" maxlength="39" placeholder="e.g. syedasif031">
+              <button type="button" class="ghost" id="syncGithubSkillsBtn">Import GitHub skills</button></div>
+            <div id="githubSyncMsg"></div>
             <button type="submit">Save my skill profile</button>
           </form><div id="profileMsg"></div><div id="developerList"></div>
         </div>
@@ -887,15 +891,22 @@ function fillTaskSelectors(tasks) {
     ? 'Select a project to see its sprint tasks.'
     : !tasks.length
       ? 'Approve an architecture draft to create tasks, then rank developers by their saved skills.'
-      : 'Choose a task to compare it with available team members’ saved skills.';
+      : 'Choose a task to see the top 2 available developers by skill fit and workload.';
   $('matchBtn').disabled = !project || !matchChoices.length || !$('matchTask').value;
   $('prSubmitBtn').disabled = !project || !prChoices.length || !$('prTask').value;
 }
 $('matchTask').onchange = () => { $('matchBtn').disabled = !$('matchTask').value; $('matchBox').replaceChildren(); };
 $('prTask').onchange = () => { $('prSubmitBtn').disabled = !$('prTask').value; };
 async function moveTask(id, status) {
-  try { await api('/api/tasks/' + id, { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({status}) });
-    say('taskMsg', 'Task status saved.', 'ok'); await refreshProject(); await loadDb();
+  try {
+    const result = await api('/api/tasks/' + id, { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({status}) });
+    if (result.automatic_release_notes) {
+      lastReleaseId = result.automatic_release_notes.id;
+      $('releaseBox').textContent = result.automatic_release_notes.content;
+      say('releaseMsg', 'Release notes generated automatically because every sprint task is Done.', 'ok');
+    }
+    say('taskMsg', result.automatic_release_notes ? 'Task status saved. Sprint completed and release notes generated.' : 'Task status saved.', 'ok');
+    await refreshProject(); await loadDb();
   } catch (err) { say('taskMsg', err.message, 'err'); }
 }
 async function reportBug(task) {
@@ -1053,13 +1064,24 @@ async function loadProfile() {
   try {
     const devs=await api('/api/developers'); const me=devs.find(d=>d.id===user.id);
     if(me) { $('profileName').value=me.full_name; $('profileYears').value=me.experience_years; $('profileAvailability').value=me.availability;
-      $('profileSkills').value=me.skills.map(s=>s.skill).join(', '); }
+      $('profileSkills').value=me.skills.map(s=>s.skill).join(', '); $('githubUsername').value=me.github_username || ''; }
   } catch(e) {}
 }
+$('syncGithubSkillsBtn').onclick=async()=>{
+  const github_username=$('githubUsername').value.trim();
+  if(!github_username) return say('githubSyncMsg','Enter a public GitHub username first.','err');
+  try {
+    const result=await api('/api/developers/me/github-sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({github_username})});
+    $('githubUsername').value=result.github_username;
+    if(result.skills.length) $('profileSkills').value=[...new Set([...$('profileSkills').value.split(',').map(s=>s.trim()).filter(Boolean),...result.skills])].join(', ');
+    say('githubSyncMsg','Imported '+result.imported_count+' skill signals from '+result.repository_count+' public repositories. These are evidence signals, not verified proficiency.','ok');
+    await loadDevelopers();
+  } catch(err) { say('githubSyncMsg',err.message,'err'); }
+};
 $('profileForm').onsubmit=async e=>{
   e.preventDefault();
   const skills=$('profileSkills').value.split(',').map(s=>s.trim()).filter(Boolean);
-  try { await api('/api/developers/me/profile',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({full_name:$('profileName').value,experience_years:Number($('profileYears').value),availability:$('profileAvailability').value,skills})});
+  try { await api('/api/developers/me/profile',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({full_name:$('profileName').value,github_username:$('githubUsername').value,experience_years:Number($('profileYears').value),availability:$('profileAvailability').value,skills})});
     say('profileMsg','Developer profile and skills saved.','ok'); await loadDevelopers();
   } catch(err) { say('profileMsg',err.message,'err'); }
 };
@@ -1068,7 +1090,8 @@ async function loadDevelopers() {
     if(!rows.length) return;
     box.append(el('h3',{},'Registered developer skills'));
     for(const d of rows) { const line=el('div',{class:'msg'},d.full_name+' · '+d.availability+' · '+d.experience_years+' years');
-      for(const s of d.skills) line.append(el('span',{class:'skill-chip'},s.skill+' ('+s.proficiency+'/5)')); box.append(line); }
+      if(d.github_username) line.append(el('span',{class:'skill-chip'},'GitHub: '+d.github_username));
+      for(const s of d.skills) line.append(el('span',{class:'skill-chip'},s.skill+' ('+s.proficiency+'/5 · '+s.source+')')); box.append(line); }
   } catch(e) {}
 }
 $('releaseBtn').onclick=async()=>{
