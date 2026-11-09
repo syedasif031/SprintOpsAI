@@ -50,10 +50,10 @@ MAX_UPLOAD_BYTES = 10 * 1024 * 1024          # SRS: max 10 MB
 MIN_PROMPT_CHARS = 20                         # SRS: combined prompt >= 20 chars
 MAX_PROMPT_CHARS = 20_000
 MODEL_TIMEOUT = float(os.environ.get("MODEL_TIMEOUT", "20"))
-FIB = (1, 2, 3, 5, 8)
+FIB = (1, 2, 3, 5, 8, 13)
 LOGIN_MAX_FAILS = 5
 LOGIN_WINDOW_SECONDS = 300
-SPLIT_MAP = {8: (3, 5), 5: (2, 3)}            # story points -> (kept, new part)
+SPLIT_MAP = {13: (5, 8), 8: (3, 5), 5: (2, 3)}  # story points -> (kept, new part)
 
 ARCH_MODEL = (os.environ.get("SPRINTOPS_ARCH_MODEL", "qwen2.5-coder:14b"), int(os.environ.get("SPRINTOPS_ARCH_PORT", "11434")))
 TASK_MODEL = (os.environ.get("SPRINTOPS_TASK_MODEL", "mistral-nemo:12b"), int(os.environ.get("SPRINTOPS_TASK_PORT", "11435")))
@@ -141,7 +141,7 @@ CREATE TABLE IF NOT EXISTS tasks (
     description TEXT,
     role TEXT NOT NULL CHECK (role IN ('Frontend','Backend','QA')),
     status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo','in_progress','in_review','done')),
-    story_points INTEGER NOT NULL CHECK (story_points IN (1,2,3,5,8)),
+    story_points INTEGER NOT NULL CHECK (story_points IN (1,2,3,5,8,13)),
     acceptance_criteria TEXT,
     assigned_to INTEGER REFERENCES users(id),
     match_score REAL,
@@ -330,6 +330,54 @@ def init_db() -> None:
             for column, definition in columns.items():
                 if column not in existing:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+        # SQLite cannot change a CHECK constraint in place. Rebuild the task
+        # table once so databases created by older versions also accept 13 points.
+        task_schema = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks'"
+        ).fetchone()
+        if task_schema and not re.search(
+            r"story_points\s+IN\s*\([^)]*\b13\b",
+            task_schema["sql"] or "",
+            re.IGNORECASE,
+        ):
+            conn.commit()
+            conn.execute("PRAGMA foreign_keys=OFF")
+            try:
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute("""
+                    CREATE TABLE tasks_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        sprint_id INTEGER NOT NULL REFERENCES sprints(id) ON DELETE CASCADE,
+                        title TEXT NOT NULL,
+                        description TEXT,
+                        role TEXT NOT NULL CHECK (role IN ('Frontend','Backend','QA')),
+                        status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo','in_progress','in_review','done')),
+                        story_points INTEGER NOT NULL CHECK (story_points IN (1,2,3,5,8,13)),
+                        acceptance_criteria TEXT,
+                        assigned_to INTEGER REFERENCES users(id),
+                        match_score REAL,
+                        required_skills TEXT NOT NULL DEFAULT '[]'
+                    )
+                """)
+                conn.execute(
+                    "INSERT INTO tasks_new(id,sprint_id,title,description,role,status,story_points,"
+                    "acceptance_criteria,assigned_to,match_score,required_skills) "
+                    "SELECT id,sprint_id,title,description,role,status,story_points,"
+                    "acceptance_criteria,assigned_to,match_score,COALESCE(required_skills,'[]') FROM tasks"
+                )
+                conn.execute("DROP TABLE tasks")
+                conn.execute("ALTER TABLE tasks_new RENAME TO tasks")
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_tasks_sprint_status ON tasks(sprint_id,status)"
+                )
+                conn.commit()
+            except Exception:
+                conn.rollback()
+                raise
+            finally:
+                conn.execute("PRAGMA foreign_keys=ON")
+
         # Use case-insensitive identity matching for login. Older databases may
         # contain case variants, so only add each unique index when it is safe.
         if not conn.execute(
@@ -711,7 +759,7 @@ class TaskUpdateIn(BaseModel):
     @classmethod
     def _story_points(cls, value: Optional[int]) -> Optional[int]:
         if value is None or isinstance(value, bool) or value not in FIB:
-            raise ValueError("must be 1, 2, 3, 5, or 8")
+            raise ValueError("must be 1, 2, 3, 5, 8, or 13")
         return value
 
     @field_validator("required_skills")
@@ -1436,7 +1484,7 @@ async def agent_tasks(text: str, architecture: Optional[dict] = None):
         '{"tasks":[{"title":"...","description":"...","role":"Frontend|Backend|QA",'
         '"story_points":1,"acceptance_criteria":"..."}]}. '
         "Create a small, complete, architecture-traceable sprint backlog of 3-24 distinct tasks. "
-        "Include at least one Frontend, Backend, and QA task. Use only Fibonacci points 1,2,3,5,8. "
+        "Include at least one Frontend, Backend, and QA task. Use only Fibonacci points 1,2,3,5,8,13. Prefer smaller tasks; use 13 only when the outcome cannot be split further, and explain why in its description. "
         "Each task must be independently actionable, name its user-visible or API/data outcome, and include "
         "a concrete Given/When/Then or observable acceptance check. Include validation, permissions, failure "
         "states, and tests where relevant. Do not duplicate work, invent endpoints/tables, or write vague tasks "
