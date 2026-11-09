@@ -72,6 +72,7 @@ class DeveloperRiskTests(unittest.TestCase):
             {"full_name": "asif/web", "language": "JavaScript", "topics": ["react"]},
             {"full_name": "asif/fork", "language": "Go", "topics": ["fastapi"], "fork": True},
             {"full_name": "asif/archive", "language": "Rust", "topics": [], "archived": True},
+            {"full_name": "asif/private", "language": "C++", "topics": ["docker"], "private": True},
         ]
         skills = server.extract_github_skills(repositories)
         self.assertIn("python", skills)
@@ -81,6 +82,7 @@ class DeveloperRiskTests(unittest.TestCase):
         self.assertIn("react", skills)
         self.assertNotIn("go", skills)
         self.assertNotIn("rust", skills)
+        self.assertNotIn("c++", skills)
 
     def test_matching_returns_only_top_two_ranked_developers(self):
         self.db.execute(

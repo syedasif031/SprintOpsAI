@@ -1882,7 +1882,7 @@ def extract_github_skills(repositories: list[dict]) -> dict[str, list[str]]:
     """Extract conservative skill evidence from public repository languages and known topics."""
     evidence: dict[str, list[str]] = {}
     for repo in repositories:
-        if not isinstance(repo, dict) or repo.get("fork") or repo.get("archived"):
+        if not isinstance(repo, dict) or repo.get("fork") or repo.get("archived") or repo.get("private"):
             continue
         repo_name = str(repo.get("full_name") or repo.get("name") or "public repository")[:120]
         language = repo.get("language")
@@ -2150,7 +2150,7 @@ async def sync_github_skills(body: GithubSkillSyncIn, user: dict = Depends(curre
 
     public_repositories = [
         item for item in repositories
-        if isinstance(item, dict) and not item.get("fork") and not item.get("archived")
+        if isinstance(item, dict) and not item.get("fork") and not item.get("archived") and not item.get("private")
     ]
     skill_evidence = extract_github_skills(public_repositories)
     canonical_username = str(profile.get("login") or username)
