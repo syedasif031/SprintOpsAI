@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 _test_directory = tempfile.TemporaryDirectory(prefix="sprintops-developer-risk-")
-os.environ["SPRINTOPS_DB"] = str(Path(_test_directory.name) / "developer-risk.db")
+os.environ["SPRINTOPS_TEST_DB"] = str(Path(_test_directory.name) / "developer-risk.db")
 
 import server
 

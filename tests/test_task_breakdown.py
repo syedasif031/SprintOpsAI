@@ -104,7 +104,7 @@ class TaskEstimationMigrationTests(unittest.TestCase):
             connection.commit()
             connection.close()
 
-            with patch.dict(os.environ, {"SPRINTOPS_DB": str(database)}):
+            with patch.dict(os.environ, {"SPRINTOPS_TEST_DB": str(database)}):
                 server.init_db()
 
             connection = sqlite3.connect(database)

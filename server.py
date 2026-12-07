@@ -7,6 +7,7 @@ Implements:
   FR5   Automated Remediation (one-click fix for a stalled pull request)
 """
 import asyncio
+from contextlib import asynccontextmanager
 import hashlib
 import hmac
 import io
@@ -21,7 +22,6 @@ import subprocess
 import tempfile
 import time
 import zipfile
-from architecture_agent import ddl_to_erd_flowchart, run_architecture_agent
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -41,6 +41,27 @@ try:
 except ImportError:
     pass
 
+
+def _find_frontend_dir() -> Path:
+    configured = os.environ.get("SPRINTOPS_FRONTEND_DIR")
+    if configured:
+        candidate = Path(configured).expanduser()
+        if not candidate.is_absolute():
+            candidate = BASE_DIR / candidate
+        return candidate.resolve()
+
+    # Discover the shipped static directory, while supporting layouts that use
+    # a frontend/ folder or nest this backend below the project root.
+    for parent in (BASE_DIR, *BASE_DIR.parents):
+        for name in ("static", "frontend"):
+            candidate = parent / name
+            if candidate.is_dir():
+                return candidate
+    return BASE_DIR / "static"
+
+
+FRONTEND_DIR = _find_frontend_dir()
+
 # ----------------------------------------------------------------------------
 # Configuration
 # ----------------------------------------------------------------------------
@@ -55,11 +76,17 @@ LOGIN_MAX_FAILS = 5
 LOGIN_WINDOW_SECONDS = 300
 SPLIT_MAP = {13: (5, 8), 8: (3, 5), 5: (2, 3)}  # story points -> (kept, new part)
 
-ARCH_MODEL = (os.environ.get("SPRINTOPS_ARCH_MODEL", "qwen2.5-coder:14b"), int(os.environ.get("SPRINTOPS_ARCH_PORT", "11434")))
-TASK_MODEL = (os.environ.get("SPRINTOPS_TASK_MODEL", "mistral-nemo:12b"), int(os.environ.get("SPRINTOPS_TASK_PORT", "11435")))
-EMBED_MODEL = (os.environ.get("SPRINTOPS_EMBED_MODEL", "bge-large"), int(os.environ.get("SPRINTOPS_EMBED_PORT", "11436")))
-MATCH_MODEL = (os.environ.get("SPRINTOPS_MATCH_MODEL", "phi3.5:latest"), int(os.environ.get("SPRINTOPS_MATCH_PORT", os.environ.get("SPRINTOPS_EMBED_PORT", "11436"))))
-RISK_MODEL = (os.environ.get("SPRINTOPS_RISK_MODEL", "deepseek-r1:8b"), int(os.environ.get("SPRINTOPS_RISK_PORT", "11437")))
+# Unified lightweight model configuration for low-spec laptops (single model on standard Ollama port)
+DEFAULT_MODEL = os.environ.get("SPRINTOPS_MODEL", "qwen2.5:0.5b")
+DEFAULT_PORT = int(os.environ.get("SPRINTOPS_PORT", "11434"))
+
+# All 4 agents default to the single lightweight model on the single port.
+# Individual overrides are still supported via env if needed.
+ARCH_MODEL = (os.environ.get("SPRINTOPS_ARCH_MODEL", DEFAULT_MODEL), int(os.environ.get("SPRINTOPS_ARCH_PORT", str(DEFAULT_PORT))))
+TASK_MODEL = (os.environ.get("SPRINTOPS_TASK_MODEL", DEFAULT_MODEL), int(os.environ.get("SPRINTOPS_TASK_PORT", str(DEFAULT_PORT))))
+EMBED_MODEL = (os.environ.get("SPRINTOPS_EMBED_MODEL", DEFAULT_MODEL), int(os.environ.get("SPRINTOPS_EMBED_PORT", str(DEFAULT_PORT))))
+MATCH_MODEL = (os.environ.get("SPRINTOPS_MATCH_MODEL", DEFAULT_MODEL), int(os.environ.get("SPRINTOPS_MATCH_PORT", str(DEFAULT_PORT))))
+RISK_MODEL = (os.environ.get("SPRINTOPS_RISK_MODEL", DEFAULT_MODEL), int(os.environ.get("SPRINTOPS_RISK_PORT", str(DEFAULT_PORT))))
 
 REGISTERABLE_ROLES = ("project_manager", "developer", "qa_tester")
 ALL_ROLES = REGISTERABLE_ROLES + ("admin",)
@@ -74,7 +101,16 @@ TABLES = (
 
 
 def db_path() -> str:
-    return os.environ.get("SPRINTOPS_DB", str(BASE_DIR / "sprintops.db"))
+    # Keep test databases independent from the application's production path.
+    return (
+        os.environ.get("SPRINTOPS_TEST_DB")
+        or os.environ.get("SPRINTOPS_DB", str(BASE_DIR / "sprintops.db"))
+    )
+
+
+def _ensure_db_parent(path: str) -> None:
+    if path != ":memory:":
+        Path(path).expanduser().parent.mkdir(parents=True, exist_ok=True)
 
 
 # ----------------------------------------------------------------------------
@@ -145,7 +181,12 @@ CREATE TABLE IF NOT EXISTS tasks (
     acceptance_criteria TEXT,
     assigned_to INTEGER REFERENCES users(id),
     match_score REAL,
-    required_skills TEXT NOT NULL DEFAULT '[]'
+    required_skills TEXT NOT NULL DEFAULT '[]',
+    assignment_type TEXT NOT NULL DEFAULT 'unassigned',
+    manual_override INTEGER NOT NULL DEFAULT 0,
+    assignment_explanation TEXT,
+    ai_recommended_developer_id INTEGER REFERENCES users(id),
+    ai_recommended_score REAL
 );
 CREATE TABLE IF NOT EXISTS feature_specifications (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -198,6 +239,7 @@ CREATE TABLE IF NOT EXISTS task_assignments (
     explanation TEXT NOT NULL,
     assigned_by INTEGER REFERENCES users(id),
     current INTEGER NOT NULL DEFAULT 1 CHECK (current IN (0,1)),
+    assignment_method TEXT NOT NULL DEFAULT 'manual',
     created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS task_matches (
@@ -303,7 +345,9 @@ CREATE INDEX IF NOT EXISTS idx_task_bugs_task_status ON task_bugs(task_id, statu
 
 
 def init_db() -> None:
-    conn = sqlite3.connect(db_path())
+    path = db_path()
+    _ensure_db_parent(path)
+    conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     try:
         conn.execute("PRAGMA journal_mode=WAL")
@@ -314,7 +358,17 @@ def init_db() -> None:
             "users": {"full_name": "TEXT NOT NULL DEFAULT ''"},
             "srs_documents": {"specification_id": "INTEGER REFERENCES feature_specifications(id) ON DELETE SET NULL"},
             "sprints": {"specification_id": "INTEGER REFERENCES feature_specifications(id) ON DELETE SET NULL"},
-            "tasks": {"required_skills": "TEXT NOT NULL DEFAULT '[]'"},
+            "tasks": {
+                "required_skills": "TEXT NOT NULL DEFAULT '[]'",
+                "assignment_type": "TEXT NOT NULL DEFAULT 'unassigned'",
+                "manual_override": "INTEGER NOT NULL DEFAULT 0",
+                "assignment_explanation": "TEXT",
+                "ai_recommended_developer_id": "INTEGER REFERENCES users(id)",
+                "ai_recommended_score": "REAL",
+            },
+            "task_assignments": {
+                "assignment_method": "TEXT NOT NULL DEFAULT 'manual'",
+            },
             "generated_architectures": {
                 "status": "TEXT NOT NULL DEFAULT 'approved'",
                 "approved_by": "INTEGER REFERENCES users(id)",
@@ -330,9 +384,9 @@ def init_db() -> None:
             for column, definition in columns.items():
                 if column not in existing:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
-
-        # SQLite cannot change a CHECK constraint in place. Rebuild the task
-        # table once so databases created by older versions also accept 13 points.
+        # SQLite cannot change a CHECK constraint in place. Rebuild the tasks
+        # table once so older databases can accept 13-point estimates while
+        # retaining the task-assignment columns used by this backend.
         task_schema = conn.execute(
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='tasks'"
         ).fetchone()
@@ -357,14 +411,22 @@ def init_db() -> None:
                         acceptance_criteria TEXT,
                         assigned_to INTEGER REFERENCES users(id),
                         match_score REAL,
-                        required_skills TEXT NOT NULL DEFAULT '[]'
+                        required_skills TEXT NOT NULL DEFAULT '[]',
+                        assignment_type TEXT NOT NULL DEFAULT 'unassigned',
+                        manual_override INTEGER NOT NULL DEFAULT 0,
+                        assignment_explanation TEXT,
+                        ai_recommended_developer_id INTEGER REFERENCES users(id),
+                        ai_recommended_score REAL
                     )
                 """)
                 conn.execute(
                     "INSERT INTO tasks_new(id,sprint_id,title,description,role,status,story_points,"
-                    "acceptance_criteria,assigned_to,match_score,required_skills) "
-                    "SELECT id,sprint_id,title,description,role,status,story_points,"
-                    "acceptance_criteria,assigned_to,match_score,COALESCE(required_skills,'[]') FROM tasks"
+                    "acceptance_criteria,assigned_to,match_score,required_skills,assignment_type,"
+                    "manual_override,assignment_explanation,ai_recommended_developer_id,ai_recommended_score) "
+                    "SELECT id,sprint_id,title,description,role,status,story_points,acceptance_criteria,"
+                    "assigned_to,match_score,COALESCE(required_skills,'[]'),"
+                    "COALESCE(assignment_type,'unassigned'),COALESCE(manual_override,0),"
+                    "assignment_explanation,ai_recommended_developer_id,ai_recommended_score FROM tasks"
                 )
                 conn.execute("DROP TABLE tasks")
                 conn.execute("ALTER TABLE tasks_new RENAME TO tasks")
@@ -389,6 +451,10 @@ def init_db() -> None:
         ).fetchone():
             conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email_nocase ON users(email COLLATE NOCASE)")
         conn.execute("UPDATE users SET full_name = username WHERE full_name = ''")
+        conn.execute(
+            "UPDATE tasks SET assignment_type='manually_assigned', manual_override=1 "
+            "WHERE assigned_to IS NOT NULL AND assignment_type='unassigned'"
+        )
         conn.execute(
             "INSERT OR IGNORE INTO project_members(project_id,user_id,added_by,created_at) "
             "SELECT id,owner_id,owner_id,updated_at FROM projects"
@@ -416,7 +482,9 @@ def init_db() -> None:
 
 
 def get_db():
-    conn = sqlite3.connect(db_path(), timeout=10, check_same_thread=False)
+    path = db_path()
+    _ensure_db_parent(path)
+    conn = sqlite3.connect(path, timeout=10, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys=ON")
     try:
@@ -582,7 +650,6 @@ class ArchitectureUpdateIn(BaseModel):
     ddl: str
     endpoints: list[dict]
     mermaid: str
-    erd_mermaid: Optional[str] = None
 
     @field_validator("ddl")
     @classmethod
@@ -613,16 +680,6 @@ class ArchitectureUpdateIn(BaseModel):
         value = value.strip()
         if len(value) > 20000 or not value.startswith(("flowchart", "graph")):
             raise ValueError("must be a Mermaid flowchart within the size limit")
-        return value
-
-    @field_validator("erd_mermaid")
-    @classmethod
-    def _erd_mermaid(cls, value: Optional[str]) -> Optional[str]:
-        if value is None:
-            return None
-        value = value.strip()
-        if len(value) > 20000 or not value.startswith(("flowchart", "graph")):
-            raise ValueError("must be an ER diagram flowchart within the size limit")
         return value
 
 
@@ -713,7 +770,6 @@ class GithubSkillSyncIn(BaseModel):
         if not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?", value):
             raise ValueError("must be a valid GitHub username")
         return value
-
 
 class TaskUpdateIn(BaseModel):
     title: Optional[str] = None
@@ -876,8 +932,13 @@ class UserRoleIn(BaseModel):
 # ----------------------------------------------------------------------------
 # App + auth dependencies
 # ----------------------------------------------------------------------------
-app = FastAPI(title="SprintOps AI")
-init_db()  # create the database file and tables as soon as the server loads
+@asynccontextmanager
+async def _app_lifespan(_app: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(title="SprintOps AI", lifespan=_app_lifespan)
 
 # Local development: allow the page to call the API even if it was opened from
 # another local origin (file://, VS Code Live Server, etc.). Tokens travel in the
@@ -950,7 +1011,6 @@ def save_profile(db, user_id: int, full_name: str, experience_years: int = 0,
                 "INSERT OR IGNORE INTO developer_skills(user_id,skill,proficiency,source,evidence,created_at) VALUES(?,?,?,?,?,?)",
                 (user_id, skill, 3, "manual", "", ts),
             )
-
 
 def current_user(authorization: Optional[str] = Header(None), db=Depends(get_db)) -> dict:
     if not authorization or not authorization.startswith("Bearer "):
@@ -1091,17 +1151,37 @@ def create_project(body: ProjectIn, user: dict = Depends(require_roles(*MANAGERS
 def list_projects(user: dict = Depends(current_user), db=Depends(get_db)):
     if user["role"] == "admin":
         rows = db.execute(
-            "SELECT p.id, p.name, p.description, p.updated_at, u.username AS owner "
+            "SELECT p.id, p.name, p.description, p.status, p.updated_at, u.username AS owner "
             "FROM projects p JOIN users u ON u.id = p.owner_id ORDER BY p.id DESC"
         ).fetchall()
     else:
         rows = db.execute(
-            "SELECT DISTINCT p.id, p.name, p.description, p.updated_at, u.username AS owner "
+            "SELECT DISTINCT p.id, p.name, p.description, p.status, p.updated_at, u.username AS owner "
             "FROM projects p JOIN users u ON u.id=p.owner_id "
             "JOIN project_members m ON m.project_id=p.id "
             "WHERE m.user_id=? ORDER BY p.id DESC", (user["id"],),
         ).fetchall()
-    return [dict(r) for r in rows]
+    result = []
+    for r in rows:
+        item = dict(r)
+        pid = item["id"]
+        counts = db.execute(
+            "SELECT COUNT(*) AS total, COALESCE(SUM(CASE WHEN t.status='done' THEN 1 ELSE 0 END),0) AS done_cnt "
+            "FROM tasks t JOIN sprints s ON s.id=t.sprint_id WHERE s.project_id=?", (pid,)
+        ).fetchone()
+        sprint = db.execute(
+            "SELECT name, end_date, status FROM sprints WHERE project_id=? ORDER BY id DESC LIMIT 1", (pid,)
+        ).fetchone()
+        item["task_count"] = counts["total"]
+        item["done_count"] = counts["done_cnt"]
+        item["member_count"] = db.execute("SELECT COUNT(*) FROM project_members WHERE project_id=?", (pid,)).fetchone()[0]
+        item["open_risk_count"] = db.execute(
+            "SELECT COUNT(*) FROM risk_alerts WHERE project_id=? AND status='open'", (pid,)
+        ).fetchone()[0]
+        item["sprint_name"] = sprint["name"] if sprint else None
+        item["sprint_end_date"] = sprint["end_date"] if sprint else None
+        result.append(item)
+    return result
 
 
 @app.get("/api/projects/{project_id}/members")
@@ -1171,7 +1251,9 @@ def extract_text(filename: str, data: bytes) -> str:
             raise HTTPException(400, "This file is not a valid PDF.")
         try:
             from pypdf import PdfReader
-
+        except ImportError as exc:
+            raise HTTPException(503, "PDF reading is unavailable. Install project dependencies (pypdf) and restart the server.") from exc
+        try:
             reader = PdfReader(io.BytesIO(data))
             text = "\n".join((page.extract_text() or "") for page in reader.pages)
         except Exception:
@@ -1181,7 +1263,9 @@ def extract_text(filename: str, data: bytes) -> str:
             raise HTTPException(400, "This file is not a valid DOCX document.")
         try:
             from docx import Document
-
+        except ImportError as exc:
+            raise HTTPException(503, "DOCX reading is unavailable. Install project dependencies (python-docx) and restart the server.") from exc
+        try:
             document = Document(io.BytesIO(data))
             parts = [p.text for p in document.paragraphs]
             for table in document.tables:
@@ -1369,31 +1453,83 @@ def _architecture_summary(features: list[dict]) -> tuple[str, list[dict], list[s
     return overview, components[:14], assumptions[:6], security[:6]
 
 
+def _extract_domain_modules(text: str, features: list[dict]) -> list[str]:
+    """Extract domain-specific module names from the requirement text so fallback architectures reflect the actual prompt."""
+    modules: list[str] = []
+    seen: set[str] = set()
+    stop = {
+        "system", "platform", "application", "app", "website", "web", "mobile", "portal",
+        "software", "project", "feature", "features", "user", "users", "admin", "manager",
+        "data", "database", "api", "service", "services", "module", "modules", "support",
+        "should", "must", "need", "needs", "with", "that", "this", "from", "into", "have",
+        "allow", "allows", "enable", "enables", "create", "manage", "management", "build",
+    }
+    # 1. Extract comma/and/bullet-separated phrases or capitalized domain terms
+    for raw in re.split(r"[,;\n•\-]+|\band\b|\bwith\b", text):
+        cleaned = re.sub(r"[^A-Za-z0-9\s]", " ", raw).strip()
+        words = [w for w in cleaned.split() if len(w) > 2 and w.casefold() not in stop]
+        if 1 <= len(words) <= 3:
+            label = " ".join(w.capitalize() for w in words)
+            key = label.casefold()
+            if key not in seen:
+                seen.add(key)
+                modules.append(label)
+        if len(modules) >= 5:
+            break
+    # 2. Supplement with detected feature names if we have fewer than 3 modules
+    for feat in features:
+        name = feat["name"]
+        if name.casefold() not in seen:
+            seen.add(name.casefold())
+            modules.append(name)
+        if len(modules) >= 6:
+            break
+    return modules[:6] or ["Core Domain Service"]
+
+
 def fallback_architecture(text: str) -> dict:
     features = detect_features(text)
+    domain_modules = _extract_domain_modules(text, features)
     overview, components, assumptions, security = _architecture_summary(features)
+    # Tailor overview and components to the specific requirement text
+    first_sentence = re.split(r"[.\n!?]+", text.strip())[0].strip()[:180]
+    if first_sentence:
+        overview = (
+            f"Architecture tailored for: \"{first_sentence}\". "
+            f"A role-aware client sends validated requests to a REST API gateway. "
+            f"Domain services ({', '.join(domain_modules[:4])}) enforce business rules and persist records in a relational database."
+        )
+    existing_comp_names = {c["name"].casefold() for c in components}
+    for mod in domain_modules:
+        if mod.casefold() not in existing_comp_names:
+            components.insert(-1, {"name": f"{mod} Service", "responsibility": f"Handle {mod.lower()} workflows, validation, and persistence."})
+            existing_comp_names.add(mod.casefold())
+    components = components[:14]
+
     ddl = "\n\n".join([BASE_DDL] + [feature["ddl"].strip() for feature in features])
     endpoints = [{"method": method, "path": path, "summary": summary}
                  for feature in features for method, path, summary in feature["endpoints"]][:30]
     lines = [
         "flowchart TD",
-        "    ACTOR[Customer or staff] --> CLIENT[Web or mobile client]",
-        "    CLIENT --> API[REST API and request validation]",
-        "    API --> AUTH[Identity and access checks]",
-        "    AUTH --> DOMAIN[Application workflows]",
-        "    DOMAIN --> DB[(Relational database)]",
+        "    ACTOR[End User or Staff] --> CLIENT[Web / Mobile Client]",
+        "    CLIENT --> API[REST API Gateway]",
+        "    API --> AUTH[Auth & Role Access Control]",
+        "    AUTH --> DOMAIN[Core Domain Orchestrator]",
+        "    DOMAIN --> DB[(Relational Database)]",
     ]
-    for index, feature in enumerate(features, 1):
-        node = f"SERVICE{index}"
-        lines.append(f"    DOMAIN --> {node}[{feature['name']}]")
+    for index, mod in enumerate(domain_modules, 1):
+        node = f"MOD{index}"
+        safe_label = re.sub(r"[\[\]()\"`<>]", "", mod)[:40]
+        lines.append(f"    DOMAIN --> {node}[{safe_label}]")
         lines.append(f"    {node} --> DB")
+    for feature in features:
         if feature["key"] == "payment":
-            lines += [f"    {node} --> GATEWAY[Payment provider]"]
+            lines.append("    MOD1 --> GATEWAY[Payment Provider]")
         if feature["key"] == "notify":
-            lines.append(f"    {node} --> MESSAGING[Email or SMS provider]")
+            lines.append("    DOMAIN --> MESSAGING[Email / SMS Provider]")
     return {"overview": overview, "components": components, "assumptions": assumptions,
             "security_considerations": security, "ddl": ddl, "endpoints": endpoints,
-            "mermaid": "\n".join(lines), "erd_mermaid": ddl_to_erd_flowchart(ddl)}
+            "mermaid": "\n".join(lines)}
 
 
 def fallback_tasks(text: str, architecture: Optional[dict] = None) -> list:
@@ -1454,7 +1590,7 @@ def ddl_is_valid(ddl: str) -> bool:
 async def _call_model(port: int, model: str, prompt: str):
     async with httpx.AsyncClient(timeout=MODEL_TIMEOUT, trust_env=False) as client:
         r = await client.post(
-            f"http://localhost:{port}/api/generate",
+            f"http://127.0.0.1:{port}/api/generate",
             json={"model": model, "prompt": prompt, "stream": False, "format": "json"},
         )
         r.raise_for_status()
@@ -1462,20 +1598,59 @@ async def _call_model(port: int, model: str, prompt: str):
 
 
 async def agent_architecture(text: str):
+    prompt = (
+        "Act as a principal software architect preparing a reviewable production design. "
+        "Return one valid JSON object only with keys overview (one concise paragraph), "
+        "components ([{name,responsibility}]), assumptions ([short, explicit items]), "
+        "security_considerations ([specific controls]), ddl (one SQL string), "
+        "endpoints ([{method,path,summary}]), and mermaid (a flowchart TD string).\n"
+        "Design rules: stay inside the supplied requirement; mark unknown business rules as assumptions; "
+        "use normalized tables with primary keys, foreign keys, uniqueness and sensible CHECK constraints; "
+        "never store passwords, tokens, or card numbers in plain text; use integer minor currency units; "
+        "use resource-oriented endpoints with useful summaries; show actor, client, API/auth, business services, "
+        "data store, and only external providers the feature actually needs in the flowchart. Use simple node IDs "
+        "and square-bracket labels with explicit arrow lines. Avoid generic placeholders when the requirement "
+        "provides domain terms. Do not claim an integration is configured when it is only proposed.\n"
+        "Feature requirement:\n" + text
+    )
     try:
-        return await run_architecture_agent(
-            requirement=text,
-            local_model_call=_call_model,
-            model_name=ARCH_MODEL[0],
-            model_port=ARCH_MODEL[1],
-            embedding_model=EMBED_MODEL[0],
-            embedding_port=EMBED_MODEL[1],
-            timeout=MODEL_TIMEOUT,
-            validate_ddl=ddl_is_valid,
-            fallback_builder=fallback_architecture,
-        )
+        data = await _call_model(ARCH_MODEL[1], ARCH_MODEL[0], prompt)
+        if not isinstance(data, dict):
+            return None
+        eps = []
+        for endpoint in data.get("endpoints", []) if isinstance(data.get("endpoints"), list) else []:
+            if not isinstance(endpoint, dict):
+                continue
+            method = str(endpoint.get("method", "")).strip().upper()
+            path = str(endpoint.get("path", "")).strip()
+            summary = str(endpoint.get("summary", "")).strip()
+            if method in ("GET", "POST", "PUT", "PATCH", "DELETE") and path.startswith("/") and summary:
+                eps.append({"method": method, "path": path[:250], "summary": summary[:300]})
+        mermaid = str(data.get("mermaid", "")).strip()
+        if (not isinstance(data.get("ddl"), str) or not ddl_is_valid(data["ddl"])
+                or len(eps) < 2 or len(mermaid) > 20000
+                or not mermaid.startswith(("flowchart", "graph")) or "-->" not in mermaid):
+            return None
+        defaults = fallback_architecture(text)
+        raw_components = data.get("components") if isinstance(data.get("components"), list) else []
+        components = [{"name": str(item["name"]).strip()[:100],
+                       "responsibility": str(item["responsibility"]).strip()[:400]}
+                      for item in raw_components[:14] if isinstance(item, dict)
+                      and str(item.get("name", "")).strip() and str(item.get("responsibility", "")).strip()]
+        raw_assumptions = data.get("assumptions") if isinstance(data.get("assumptions"), list) else []
+        raw_security = data.get("security_considerations") if isinstance(data.get("security_considerations"), list) else []
+        assumptions = [str(item).strip()[:400] for item in raw_assumptions if str(item).strip()][:8]
+        security = [str(item).strip()[:400] for item in raw_security if str(item).strip()][:8]
+        return {
+            "overview": str(data.get("overview") or defaults["overview"]).strip()[:1600],
+            "components": components or defaults["components"],
+            "assumptions": assumptions or defaults["assumptions"],
+            "security_considerations": security or defaults["security_considerations"],
+            "ddl": data["ddl"].strip(), "endpoints": eps[:30], "mermaid": mermaid,
+        }
     except Exception:
         return None
+
 
 async def agent_tasks(text: str, architecture: Optional[dict] = None):
     architecture_context = json.dumps(architecture or {}, ensure_ascii=False)[:12000]
@@ -1551,8 +1726,7 @@ def build_srs_markdown(project_name: str, requirement: str, arch: dict, tasks: l
               "## 5. Architecture components", "", "| Component | Responsibility |", "|---|---|"]
     lines.extend(f"| {_md_cell(item.get('name'))} | {_md_cell(item.get('responsibility'))} |" for item in arch.get("components", []))
     lines += ["", "## 6. Data model and API contract", "", "### Relational schema", "", "```sql",
-              arch.get("ddl", "-- Review the generated schema."), "```", "", "### Entity relationship diagram", "", "```mermaid",
-              arch.get("erd_mermaid", ddl_to_erd_flowchart(arch.get("ddl", ""))), "```", "", "### API endpoints", "",
+              arch.get("ddl", "-- Review the generated schema."), "```", "", "### API endpoints", "",
               "| Method | Path | Purpose |", "|---|---|---|"]
     if endpoints:
         lines.extend(f"| {_md_cell(item.get('method'))} | {_md_cell(item.get('path'))} | {_md_cell(item.get('summary'))} |" for item in endpoints)
@@ -1720,8 +1894,6 @@ def latest_architecture(project_id: int, user: dict = Depends(current_user), db=
         return None
     result = dict(row)
     result["architecture"] = json.loads(result.pop("architecture_json"))
-    if not result["architecture"].get("erd_mermaid"):
-        result["architecture"]["erd_mermaid"] = ddl_to_erd_flowchart(result["architecture"].get("ddl", ""))
     return result
 
 
@@ -1739,8 +1911,7 @@ def update_architecture(architecture_id: int, body: ArchitectureUpdateIn,
     if row["status"] != "pending_review":
         raise HTTPException(409, "Only an architecture awaiting review can be edited.")
     architecture = json.loads(row["architecture_json"])
-    architecture.update({"ddl": body.ddl, "endpoints": body.endpoints, "mermaid": body.mermaid,
-                          "erd_mermaid": body.erd_mermaid or ddl_to_erd_flowchart(body.ddl)})
+    architecture.update({"ddl": body.ddl, "endpoints": body.endpoints, "mermaid": body.mermaid})
     db.execute("UPDATE generated_architectures SET architecture_json=? WHERE id=?",
                (json.dumps(architecture), architecture_id))
     srs = build_srs_markdown(project["name"], row["content"], architecture, [], bool(row["used_fallback"]))
@@ -1817,11 +1988,35 @@ async def approve_architecture(architecture_id: int,
             task["recommendations"], used_bge, used_phi = await rank_task_matches_with_model(db, task["id"])
             bge_used = bge_used or used_bge
             phi_used = phi_used or used_phi
+        allocation_summary = auto_assign_sprint_tasks(db, sprint_id, user["id"])
+        refreshed = db.execute(
+            "SELECT t.*, u.username AS assignee, u.full_name AS assignee_name, rec.username AS ai_recommended_developer "
+            "FROM tasks t LEFT JOIN users u ON u.id=t.assigned_to LEFT JOIN users rec ON rec.id=t.ai_recommended_developer_id "
+            "WHERE t.sprint_id=? ORDER BY t.id", (sprint_id,)
+        ).fetchall()
+        by_id = {r["id"]: dict(r) for r in refreshed}
+        for task in saved:
+            row_t = by_id.get(task["id"], {})
+            task["assigned_to"] = row_t.get("assigned_to")
+            task["assignee"] = row_t.get("assignee")
+            task["assignee_name"] = row_t.get("assignee_name")
+            task["match_score"] = row_t.get("match_score")
+            task["assignment_type"] = row_t.get("assignment_type", "unassigned")
+            task["manual_override"] = bool(row_t.get("manual_override", 0))
+            task["assignment_explanation"] = row_t.get("assignment_explanation")
+            task["ai_recommended_developer_id"] = row_t.get("ai_recommended_developer_id")
+            task["ai_recommended_developer"] = row_t.get("ai_recommended_developer")
+            task["ai_recommended_score"] = row_t.get("ai_recommended_score")
+
+        alloc_note = (
+            f"Auto-assigned {allocation_summary['ai_assigned_count']}/{allocation_summary['total_tasks']} tasks"
+            + (f" ({allocation_summary['unassigned_count']} unassigned)" if allocation_summary["unassigned_count"] else "")
+        )
         _update_agent_run(
             db, skill_run, "completed", 100,
-            "BGE vectors and Phi-3.5 evidence rationale used." if bge_used and phi_used else
-            "BGE vectors used; Phi-3.5 rationale unavailable." if bge_used else
-            "Deterministic saved-skill profile used; local models unavailable.",
+            (f"{EMBED_MODEL[0]} vectors and {MATCH_MODEL[0]} rationale used. " if bge_used and phi_used else
+             f"{EMBED_MODEL[0]} vectors used; {MATCH_MODEL[0]} rationale unavailable. " if bge_used else
+             "Workload-aware saved-skill profile used; local models unavailable. ") + alloc_note,
             fallback=not (bge_used and phi_used),
         )
 
@@ -1848,6 +2043,7 @@ async def approve_architecture(architecture_id: int,
             "status": "approved", "used_fallback": used_fallback,
             "notice": "One or more model stages used deterministic fallback." if used_fallback else None,
             "architecture": arch, "risk": risk_result, "tasks": saved,
+            "allocation_summary": allocation_summary,
         }
     except Exception as exc:
         for name, run_id in agent_runs.items():
@@ -1862,8 +2058,14 @@ def project_tasks(project_id: int, user: dict = Depends(current_user), db=Depend
     _project_for_user(db, project_id, user)
     query = (
         "SELECT t.id, t.title, t.description, t.role, t.status, t.story_points, t.sprint_id, "
-        "t.acceptance_criteria, t.required_skills, t.match_score, u.id AS assignee_id, u.username AS assignee "
-        "FROM tasks t JOIN sprints s ON s.id=t.sprint_id LEFT JOIN users u ON u.id=t.assigned_to "
+        "t.acceptance_criteria, t.required_skills, t.match_score, t.assigned_to, "
+        "t.assignment_type, t.manual_override, t.assignment_explanation, "
+        "t.ai_recommended_developer_id, t.ai_recommended_score, "
+        "u.id AS assignee_id, u.username AS assignee, u.full_name AS assignee_name, "
+        "rec.username AS ai_recommended_developer, rec.full_name AS ai_recommended_name "
+        "FROM tasks t JOIN sprints s ON s.id=t.sprint_id "
+        "LEFT JOIN users u ON u.id=t.assigned_to "
+        "LEFT JOIN users rec ON rec.id=t.ai_recommended_developer_id "
         "WHERE s.project_id=?"
     )
     params = [project_id]
@@ -1875,6 +2077,8 @@ def project_tasks(project_id: int, user: dict = Depends(current_user), db=Depend
     for row in rows:
         item = dict(row)
         item["required_skills"] = json.loads(item["required_skills"] or "[]")
+        item["manual_override"] = bool(item["manual_override"])
+        item["assignment_type"] = item["assignment_type"] or ("manually_assigned" if item["assigned_to"] else "unassigned")
         result.append(item)
     return result
 
@@ -1954,7 +2158,6 @@ def top_two_developer_matches(matches: list[dict]) -> list[dict]:
     """Return the two highest-ranked candidates; rank_task_matches already sorts by fit/workload."""
     return matches[:2]
 
-
 def infer_task_skills(task: dict, feature_text: str = "") -> list[str]:
     role = task.get("role", "Backend")
     context = " ".join((task.get("title", ""), task.get("description", ""), feature_text)).lower()
@@ -1985,29 +2188,46 @@ def _cosine_similarity(left: dict[str, float], right: dict[str, float]) -> float
     return dot / (norm_l * norm_r) if norm_l and norm_r else 0.0
 
 
-def rank_task_matches(db, task_id: int) -> list[dict]:
+MAX_DEV_OPEN_TASKS = 6
+MAX_DEV_OPEN_POINTS = 24
+MIN_AUTO_COMPATIBILITY = 10.0
+
+
+def _candidate_allocation_score(compatibility: float, open_tasks: int, open_points: int, experience_years: int) -> float:
+    workload_penalty = open_tasks * 6.0 + open_points * 1.5
+    experience_bonus = min(6.0, max(0, experience_years) * 1.0)
+    return round(compatibility - workload_penalty + experience_bonus, 2)
+
+
+def rank_task_matches(db, task_id: int, project_members_only: bool = False) -> list[dict]:
     task = _task_row(db, task_id)
     req_rows = db.execute("SELECT skill,weight FROM task_requirements WHERE task_id=?", (task_id,)).fetchall()
     requirements = {_canonical_skill(r["skill"]): float(r["weight"]) for r in req_rows}
     db.execute("DELETE FROM task_matches WHERE task_id=?", (task_id,))
     if not requirements:
         return []
+    eligible_roles = ("qa_tester", "developer") if task["role"] == "QA" else ("developer",)
+    placeholders = ",".join("?" for _ in eligible_roles)
+    member_filter = (
+        "AND u.id IN (SELECT user_id FROM project_members WHERE project_id=?) "
+        if project_members_only else ""
+    )
+    parameters = (*eligible_roles, task["project_id"]) if project_members_only else eligible_roles
     candidates = db.execute(
-        "SELECT u.id,u.username,p.full_name,p.experience_years,p.availability, "
-        "(SELECT COUNT(*) FROM tasks t WHERE t.assigned_to=u.id AND t.status!='done') AS open_tasks "
+        f"SELECT u.id,u.username,u.role,p.full_name,p.experience_years,p.availability, "
+        "(SELECT COUNT(*) FROM tasks t WHERE t.assigned_to=u.id AND t.status!='done') AS open_tasks, "
+        "(SELECT COALESCE(SUM(t.story_points),0) FROM tasks t WHERE t.assigned_to=u.id AND t.status!='done') AS open_points "
         "FROM users u JOIN developer_profiles p ON p.user_id=u.id "
-        "WHERE u.role='developer' AND p.availability='available' ORDER BY u.id"
+        f"WHERE u.role IN ({placeholders}) AND p.availability='available' "
+        f"{member_filter}ORDER BY u.id",
+        parameters,
     ).fetchall()
     ranked = []
     for candidate in candidates:
         skills = db.execute(
-            "SELECT skill,proficiency,source,evidence FROM developer_skills WHERE user_id=?",
-            (candidate["id"],),
+            "SELECT skill,proficiency,source,evidence FROM developer_skills WHERE user_id=?", (candidate["id"],)
         ).fetchall()
-        profile = {}
-        for row in skills:
-            skill_name = _canonical_skill(row["skill"])
-            profile[skill_name] = max(profile.get(skill_name, 0.0), float(row["proficiency"]) / 5.0)
+        profile = {_canonical_skill(row["skill"]): float(row["proficiency"]) / 5.0 for row in skills}
         evidence_sources = sorted({str(row["source"]) for row in skills if row["source"]})
         evidence_details = [str(row["evidence"]) for row in skills if row["evidence"]]
         if not profile:
@@ -2015,22 +2235,27 @@ def rank_task_matches(db, task_id: int) -> list[dict]:
         score = round(_cosine_similarity(requirements, profile) * 100, 2)
         matched = sorted(skill for skill in requirements if skill in profile)
         missing = sorted(skill for skill in requirements if skill not in profile)
-        explanation = f"Matches {len(matched)} of {len(requirements)} required skills"
+        open_count = int(candidate["open_tasks"])
+        open_points = int(candidate["open_points"] or 0)
+        at_capacity = open_count >= MAX_DEV_OPEN_TASKS or (open_points + int(task["story_points"])) > MAX_DEV_OPEN_POINTS
+        alloc_score = _candidate_allocation_score(score, open_count, open_points, int(candidate["experience_years"] or 0))
+        explanation = f"Matched skills: {', '.join(matched) if matched else 'none'}; matches {len(matched)} of {len(requirements)} required skills"
         explanation += ": " + ", ".join(matched) if matched else "; no direct skill overlap is recorded"
         if missing:
             explanation += "; gaps: " + ", ".join(missing)
-        open_count = int(candidate["open_tasks"])
         explanation += f". Evidence: saved skill profile; current workload: {open_count} unfinished "
-        explanation += "task." if open_count == 1 else "tasks."
+        explanation += "task" if open_count == 1 else "tasks"
+        explanation += f" ({open_points} pts)."
         ranked.append({
-            "developer_id": candidate["id"], "username": candidate["username"],
+            "developer_id": candidate["id"], "username": candidate["username"], "user_role": candidate["role"],
             "full_name": candidate["full_name"], "compatibility": score,
+            "allocation_score": alloc_score, "at_capacity": at_capacity,
             "matched_skills": matched, "missing_skills": missing,
-            "experience_years": candidate["experience_years"], "open_tasks": open_count,
+            "experience_years": candidate["experience_years"], "open_tasks": open_count, "open_points": open_points,
             "evidence_sources": evidence_sources or ["saved skill profile"],
             "evidence_details": evidence_details[:10], "explanation": explanation,
         })
-    ranked.sort(key=lambda item: (-item["compatibility"], item["open_tasks"], item["developer_id"]))
+    ranked.sort(key=lambda item: (item["at_capacity"], -item["allocation_score"], -item["compatibility"], item["open_tasks"], item["developer_id"]))
     ts = now_iso()
     for result in ranked:
         db.execute(
@@ -2044,11 +2269,19 @@ async def _local_embedding(text: str) -> Optional[list[float]]:
     try:
         async with httpx.AsyncClient(timeout=min(MODEL_TIMEOUT, 8.0), trust_env=False) as client:
             response = await client.post(
-                f"http://localhost:{EMBED_MODEL[1]}/api/embeddings",
+                f"http://127.0.0.1:{EMBED_MODEL[1]}/api/embeddings",
                 json={"model": EMBED_MODEL[0], "prompt": text},
             )
+            if response.status_code == 404:
+                response = await client.post(
+                    f"http://127.0.0.1:{EMBED_MODEL[1]}/api/embed",
+                    json={"model": EMBED_MODEL[0], "input": text},
+                )
             response.raise_for_status()
-            vector = response.json().get("embedding")
+            data = response.json()
+            vector = data.get("embedding")
+            if not vector and "embeddings" in data and data["embeddings"]:
+                vector = data["embeddings"][0]
             return [float(x) for x in vector] if isinstance(vector, list) and vector else None
     except Exception:
         return None
@@ -2071,39 +2304,36 @@ async def rank_task_matches_with_model(db, task_id: int) -> tuple[list[dict], bo
         return ranked, False, False
     candidates = []
     for item in ranked:
-        profile_rows = db.execute(
-            "SELECT skill,proficiency,source,evidence FROM developer_skills WHERE user_id=?",
-            (item["developer_id"],),
+        manual = db.execute(
+            "SELECT skill,proficiency FROM developer_skills WHERE user_id=?", (item["developer_id"],)
         ).fetchall()
-        evidence = [
-            f"{row['source']} skill {row['skill']} proficiency {row['proficiency']} of 5"
-            + (f"; {row['evidence']}" if row["evidence"] else "")
-            for row in profile_rows
-        ]
+        evidence = [f"{row['skill']} proficiency {row['proficiency']} of 5" for row in manual]
         candidates.append((item, "; ".join(evidence)))
     requirement_text = f"Task role: {task['role']}. Title: {task['title']}. Required skills: " + ", ".join(r["skill"] for r in req_rows)
     vectors = await asyncio.gather(
         _local_embedding(requirement_text),
         *(_local_embedding("Developer evidence: " + evidence) for _, evidence in candidates),
     )
-    if not vectors[0] or any(not vector for vector in vectors[1:]):
-        return ranked, False, False
-    updated = []
-    for (item, _), vector in zip(candidates, vectors[1:]):
-        item = dict(item)
-        item["compatibility"] = round(_cosine_vectors(vectors[0], vector) * 100, 2)
-        item["explanation"] = "BGE embedding cosine similarity over saved manual skills; matched skills: " + ", ".join(item["matched_skills"] or ["semantic skill evidence"])
-        db.execute("UPDATE task_matches SET compatibility=?,explanation=?,ranked_at=? WHERE task_id=? AND developer_id=?",
-                   (item["compatibility"], item["explanation"], now_iso(), task_id, item["developer_id"]))
-        updated.append(item)
-    updated.sort(key=lambda x: (-x["compatibility"], x["open_tasks"], x["developer_id"]))
+    bge_used = bool(vectors[0] and all(vector for vector in vectors[1:]))
+    if bge_used:
+        updated = []
+        for (item, _), vector in zip(candidates, vectors[1:]):
+            item = dict(item)
+            item["compatibility"] = round(_cosine_vectors(vectors[0], vector) * 100, 2)
+            item["explanation"] = f"{EMBED_MODEL[0]} embedding cosine similarity over saved manual skills; matched skills: " + ", ".join(item["matched_skills"] or ["semantic skill evidence"])
+            db.execute("UPDATE task_matches SET compatibility=?,explanation=?,ranked_at=? WHERE task_id=? AND developer_id=?",
+                       (item["compatibility"], item["explanation"], now_iso(), task_id, item["developer_id"]))
+            updated.append(item)
+        updated.sort(key=lambda x: (x["at_capacity"], -_candidate_allocation_score(x["compatibility"], x["open_tasks"], x.get("open_points", 0), x["experience_years"]), -x["compatibility"], x["open_tasks"], x["developer_id"]))
+    else:
+        updated = ranked
 
     phi_used = False
     try:
         evidence_payload = [
             {"developer_id": item["developer_id"], "score": item["compatibility"],
              "skills": item["matched_skills"], "missing": item["missing_skills"],
-             "sources": item["evidence_sources"], "evidence": item.get("evidence_details", []),
+             "sources": item["evidence_sources"],
              "experience_years": item["experience_years"], "open_tasks": item["open_tasks"]}
             for item in updated[:10]
         ]
@@ -2124,7 +2354,7 @@ async def rank_task_matches_with_model(db, task_id: int) -> tuple[list[dict], bo
             candidate = by_id.get(explanation.get("developer_id"))
             reason = explanation.get("reason")
             if candidate and isinstance(reason, str) and reason.strip():
-                candidate["explanation"] += "; Phi-3.5 evidence rationale: " + reason.strip()[:300]
+                candidate["explanation"] += f"; {MATCH_MODEL[0]} evidence rationale: " + reason.strip()[:300]
                 db.execute(
                     "UPDATE task_matches SET explanation=?,ranked_at=? WHERE task_id=? AND developer_id=?",
                     (candidate["explanation"], now_iso(), task_id, candidate["developer_id"]),
@@ -2132,14 +2362,143 @@ async def rank_task_matches_with_model(db, task_id: int) -> tuple[list[dict], bo
                 phi_used = True
     except Exception:
         pass
-    return updated, True, phi_used
+    return updated, bge_used, phi_used
+
+
+def auto_assign_task(db, task_id: int, actor_user_id: int, respect_override: bool = True,
+                     ranked: Optional[list[dict]] = None) -> dict:
+    task = _task_row(db, task_id)
+    if respect_override and task["manual_override"]:
+        return {"task_id": task_id, "status": "preserved", "assignment_type": task["assignment_type"]}
+    if ranked is None:
+        ranked = rank_task_matches(db, task_id, project_members_only=True)
+    else:
+        # Refresh live workload and restrict automatic assignment to project members.
+        ranked = rank_task_matches(db, task_id, project_members_only=True) if any(m.get("compatibility", 0) > 0 for m in ranked) else ranked
+
+    best_overall = ranked[0] if ranked else None
+    rec_id = best_overall["developer_id"] if best_overall and best_overall["compatibility"] > 0 else None
+    rec_score = best_overall["compatibility"] if rec_id else None
+
+    eligible = [
+        m for m in ranked
+        if m["compatibility"] >= MIN_AUTO_COMPATIBILITY and not m.get("at_capacity", False)
+    ]
+    chosen = eligible[0] if eligible else None
+    ts = now_iso()
+    if chosen:
+        explanation = (
+            f"AI Auto-Assigned ({chosen['compatibility']}% skill fit, workload score {chosen.get('allocation_score', chosen['compatibility'])}, "
+            f"{chosen['open_tasks']} open tasks / {chosen.get('open_points', 0)} pts): {chosen['explanation']}"
+        )[:600]
+        if task["assigned_to"] != chosen["developer_id"] or task["assignment_type"] != "ai_assigned":
+            db.execute("UPDATE task_assignments SET current=0 WHERE task_id=? AND current=1", (task_id,))
+            db.execute(
+                "INSERT INTO task_assignments(task_id,developer_id,match_score,explanation,assigned_by,assignment_method,created_at) "
+                "VALUES(?,?,?,?,?,?,?)",
+                (task_id, chosen["developer_id"], chosen["compatibility"], explanation, actor_user_id, "ai_auto", ts),
+            )
+            db.execute(
+                "INSERT INTO task_activity(task_id,actor_user_id,old_status,new_status,details,created_at) VALUES(?,?,?,?,?,?)",
+                (task_id, actor_user_id, task["status"], task["status"],
+                 f"AI auto-assigned to @{chosen['username']} ({chosen['compatibility']}% fit)", ts),
+            )
+        db.execute(
+            "UPDATE tasks SET assigned_to=?, match_score=?, assignment_type='ai_assigned', manual_override=0, "
+            "assignment_explanation=?, ai_recommended_developer_id=?, ai_recommended_score=? WHERE id=?",
+            (chosen["developer_id"], chosen["compatibility"], explanation, rec_id, rec_score, task_id),
+        )
+        return {"task_id": task_id, "status": "ai_assigned", "developer_id": chosen["developer_id"],
+                "username": chosen["username"], "compatibility": chosen["compatibility"]}
+
+    reason = (
+        "No eligible team member within sprint capacity (max 6 open tasks / 24 pts)."
+        if ranked and any(m["compatibility"] >= MIN_AUTO_COMPATIBILITY for m in ranked)
+        else "No available project team member with matching saved skills."
+    )
+    db.execute("UPDATE task_assignments SET current=0 WHERE task_id=? AND current=1", (task_id,))
+    db.execute(
+        "UPDATE tasks SET assigned_to=NULL, match_score=?, assignment_type='unassigned', manual_override=0, "
+        "assignment_explanation=?, ai_recommended_developer_id=?, ai_recommended_score=? WHERE id=?",
+        (rec_score, reason, rec_id, rec_score, task_id),
+    )
+    return {"task_id": task_id, "status": "unassigned", "reason": reason}
+
+
+def build_allocation_summary(db, project_id: int, sprint_id: Optional[int] = None) -> dict:
+    if sprint_id is not None:
+        rows = db.execute(
+            "SELECT t.id, t.title, t.role, t.story_points, t.status, t.assigned_to, t.match_score, "
+            "t.assignment_type, t.manual_override, t.assignment_explanation, u.username, u.full_name "
+            "FROM tasks t LEFT JOIN users u ON u.id=t.assigned_to WHERE t.sprint_id=? ORDER BY t.id",
+            (sprint_id,),
+        ).fetchall()
+    else:
+        rows = db.execute(
+            "SELECT t.id, t.title, t.role, t.story_points, t.status, t.assigned_to, t.match_score, "
+            "t.assignment_type, t.manual_override, t.assignment_explanation, u.username, u.full_name "
+            "FROM tasks t JOIN sprints s ON s.id=t.sprint_id LEFT JOIN users u ON u.id=t.assigned_to "
+            "WHERE s.project_id=? ORDER BY t.id",
+            (project_id,),
+        ).fetchall()
+    total = len(rows)
+    ai_cnt = sum(1 for r in rows if r["assignment_type"] == "ai_assigned")
+    manual_cnt = sum(1 for r in rows if r["assignment_type"] == "manually_assigned" or (r["assigned_to"] and r["assignment_type"] != "ai_assigned"))
+    unassigned_cnt = sum(1 for r in rows if not r["assigned_to"])
+    dist_map: dict[int, dict] = {}
+    for r in rows:
+        if not r["assigned_to"]:
+            continue
+        did = r["assigned_to"]
+        if did not in dist_map:
+            dist_map[did] = {
+                "developer_id": did, "username": r["username"], "full_name": r["full_name"] or r["username"],
+                "assigned_tasks": 0, "assigned_points": 0, "scores": [],
+            }
+        dist_map[did]["assigned_tasks"] += 1
+        dist_map[did]["assigned_points"] += int(r["story_points"] or 0)
+        if r["match_score"] is not None:
+            dist_map[did]["scores"].append(float(r["match_score"]))
+    distribution = []
+    for item in dist_map.values():
+        scores = item.pop("scores")
+        item["avg_compatibility"] = round(sum(scores) / len(scores), 1) if scores else None
+        distribution.append(item)
+    distribution.sort(key=lambda x: (-x["assigned_tasks"], -x["assigned_points"], x["developer_id"]))
+    notice = None
+    if unassigned_cnt > 0:
+        notice = f"{unassigned_cnt} task(s) left unassigned — review team capacity or assign manually."
+    return {
+        "total_tasks": total,
+        "ai_assigned_count": ai_cnt,
+        "manually_assigned_count": manual_cnt,
+        "unassigned_count": unassigned_cnt,
+        "developer_distribution": distribution,
+        "notice": notice,
+    }
+
+
+def auto_assign_sprint_tasks(db, sprint_id: int, actor_user_id: int) -> dict:
+    sprint = db.execute("SELECT project_id FROM sprints WHERE id=?", (sprint_id,)).fetchone()
+    if not sprint:
+        raise HTTPException(404, "Sprint not found.")
+    tasks = db.execute(
+        "SELECT id FROM tasks WHERE sprint_id=? AND status!='done' ORDER BY story_points DESC, id ASC",
+        (sprint_id,),
+    ).fetchall()
+    for row in tasks:
+        auto_assign_task(db, row["id"], actor_user_id, respect_override=True)
+    return build_allocation_summary(db, sprint["project_id"], sprint_id)
 
 
 @app.get("/api/developers")
 def list_developers(user: dict = Depends(current_user), db=Depends(get_db)):
     rows = db.execute(
-        "SELECT u.id,u.username,p.full_name,p.github_username,p.experience_years,p.availability "
-        "FROM users u JOIN developer_profiles p ON p.user_id=u.id WHERE u.role='developer' ORDER BY u.id"
+        "SELECT u.id,u.username,u.role,p.full_name,p.experience_years,p.availability, "
+        "(SELECT COUNT(*) FROM tasks t WHERE t.assigned_to=u.id AND t.status!='done') AS open_tasks, "
+        "(SELECT COALESCE(SUM(t.story_points),0) FROM tasks t WHERE t.assigned_to=u.id AND t.status!='done') AS open_points "
+        "FROM users u JOIN developer_profiles p ON p.user_id=u.id "
+        "WHERE u.role IN ('developer','qa_tester') ORDER BY u.id"
     ).fetchall()
     result = []
     for row in rows:
@@ -2156,8 +2515,10 @@ def list_developers(user: dict = Depends(current_user), db=Depends(get_db)):
 def update_developer_profile(body: DeveloperProfileIn, user: dict = Depends(current_user), db=Depends(get_db)):
     if user["role"] not in ("developer", "qa_tester", "admin"):
         raise HTTPException(403, "Only developers and QA testers can manage a skill profile.")
-    save_profile(db, user["id"], body.full_name, body.experience_years, body.availability,
-                 body.skills, body.github_username)
+    save_profile(
+        db, user["id"], body.full_name, body.experience_years,
+        body.availability, body.skills, body.github_username,
+    )
     return {"ok": True, "skills": body.skills, "github_username": body.github_username}
 
 
@@ -2240,39 +2601,107 @@ async def sync_github_skills(body: GithubSkillSyncIn, user: dict = Depends(curre
 async def get_task_matches(task_id: int, user: dict = Depends(current_user), db=Depends(get_db)):
     task = _task_row(db, task_id)
     _project_for_user(db, task["project_id"], user)
-    matches = (await rank_task_matches_with_model(db, task_id))[0]
-    return top_two_developer_matches(matches)
+    return top_two_developer_matches((await rank_task_matches_with_model(db, task_id))[0])
 
 
 @app.post("/api/tasks/{task_id}/assign")
 def assign_task(task_id: int, body: TaskAssignIn, user: dict = Depends(require_roles(*MANAGERS)), db=Depends(get_db)):
     task = _task_row(db, task_id)
     _project_for_user(db, task["project_id"], user, manager_only=True)
-    match = db.execute(
-        "SELECT compatibility,explanation FROM task_matches WHERE task_id=? AND developer_id=?",
-        (task_id, body.developer_id),
-    ).fetchone()
     developer = db.execute(
-        "SELECT u.id,p.availability FROM users u JOIN developer_profiles p ON p.user_id=u.id "
-        "WHERE u.id=? AND u.role='developer'", (body.developer_id,),
+        "SELECT u.id,u.username,u.role,p.availability FROM users u JOIN developer_profiles p ON p.user_id=u.id "
+        "WHERE u.id=? AND u.role IN ('developer','qa_tester')", (body.developer_id,),
     ).fetchone()
     if not developer or developer["availability"] != "available":
         raise HTTPException(409, "The selected developer is not currently available.")
-    if not match:
-        raise HTTPException(409, "Run skill matching for this task before assigning it.")
-    db.execute("UPDATE task_assignments SET current=0 WHERE task_id=? AND current=1", (task_id,))
-    db.execute(
-        "INSERT INTO task_assignments(task_id,developer_id,match_score,explanation,assigned_by,created_at) VALUES(?,?,?,?,?,?)",
-        (task_id, body.developer_id, match["compatibility"], match["explanation"], user["id"], now_iso()),
-    )
-    db.execute("UPDATE tasks SET assigned_to=?,match_score=? WHERE id=?",
-               (body.developer_id, match["compatibility"], task_id))
     db.execute(
         "INSERT OR IGNORE INTO project_members(project_id,user_id,added_by,created_at) VALUES(?,?,?,?)",
         (task["project_id"], body.developer_id, user["id"], now_iso()),
     )
-    return {"task_id": task_id, "developer_id": body.developer_id,
-            "compatibility": match["compatibility"], "explanation": match["explanation"]}
+    match = db.execute(
+        "SELECT compatibility,explanation FROM task_matches WHERE task_id=? AND developer_id=?",
+        (task_id, body.developer_id),
+    ).fetchone()
+    if not match:
+        rank_task_matches(db, task_id)
+        match = db.execute(
+            "SELECT compatibility,explanation FROM task_matches WHERE task_id=? AND developer_id=?",
+            (task_id, body.developer_id),
+        ).fetchone()
+    compat = match["compatibility"] if match else 0.0
+    explanation = (match["explanation"] if match else "Manual assignment by project manager.")
+    ts = now_iso()
+    db.execute("UPDATE task_assignments SET current=0 WHERE task_id=? AND current=1", (task_id,))
+    db.execute(
+        "INSERT INTO task_assignments(task_id,developer_id,match_score,explanation,assigned_by,assignment_method,created_at) "
+        "VALUES(?,?,?,?,?,?,?)",
+        (task_id, body.developer_id, compat, explanation, user["id"], "manual", ts),
+    )
+    db.execute(
+        "UPDATE tasks SET assigned_to=?,match_score=?,assignment_type='manually_assigned',manual_override=1,"
+        "assignment_explanation=? WHERE id=?",
+        (body.developer_id, compat, f"Manually assigned by {user['username']}: {explanation}"[:600], task_id),
+    )
+    db.execute(
+        "INSERT INTO task_activity(task_id,actor_user_id,old_status,new_status,details,created_at) VALUES(?,?,?,?,?,?)",
+        (task_id, user["id"], task["status"], task["status"],
+         f"Manually assigned to @{developer['username']} ({compat}% match)", ts),
+    )
+    return {"task_id": task_id, "developer_id": body.developer_id, "username": developer["username"],
+            "compatibility": compat, "explanation": explanation,
+            "assignment_type": "manually_assigned", "manual_override": True}
+
+
+@app.post("/api/tasks/{task_id}/reset-ai")
+async def reset_task_to_ai(task_id: int, user: dict = Depends(require_roles(*MANAGERS)), db=Depends(get_db)):
+    task = _task_row(db, task_id)
+    _project_for_user(db, task["project_id"], user, manager_only=True)
+    ranked, _, _ = await rank_task_matches_with_model(db, task_id)
+    outcome = auto_assign_task(db, task_id, user["id"], respect_override=False, ranked=ranked)
+    return outcome
+
+
+@app.post("/api/projects/{project_id}/auto-assign")
+async def auto_assign_project(project_id: int, user: dict = Depends(require_roles(*MANAGERS)), db=Depends(get_db)):
+    _project_for_user(db, project_id, user, manager_only=True)
+    sprint = db.execute("SELECT id FROM sprints WHERE project_id=? ORDER BY id DESC LIMIT 1", (project_id,)).fetchone()
+    if not sprint:
+        raise HTTPException(400, "Generate a sprint plan before running automatic task allocation.")
+    tasks = db.execute(
+        "SELECT id FROM tasks WHERE sprint_id=? AND status!='done' AND manual_override=0 ORDER BY story_points DESC, id ASC",
+        (sprint["id"],),
+    ).fetchall()
+    for row in tasks:
+        ranked, _, _ = await rank_task_matches_with_model(db, row["id"])
+        auto_assign_task(db, row["id"], user["id"], respect_override=True, ranked=ranked)
+    return build_allocation_summary(db, project_id, sprint["id"])
+
+
+@app.get("/api/projects/{project_id}/allocation-summary")
+def get_allocation_summary(project_id: int, user: dict = Depends(current_user), db=Depends(get_db)):
+    _project_for_user(db, project_id, user)
+    sprint = db.execute("SELECT id FROM sprints WHERE project_id=? ORDER BY id DESC LIMIT 1", (project_id,)).fetchone()
+    return build_allocation_summary(db, project_id, sprint["id"] if sprint else None)
+
+
+@app.get("/api/projects/{project_id}/activity")
+def project_activity(project_id: int, user: dict = Depends(current_user), db=Depends(get_db)):
+    _project_for_user(db, project_id, user)
+    task_events = db.execute(
+        "SELECT a.id, 'task' AS kind, t.title AS subject, a.details, u.username AS actor, a.created_at "
+        "FROM task_activity a JOIN tasks t ON t.id=a.task_id JOIN sprints s ON s.id=t.sprint_id "
+        "JOIN users u ON u.id=a.actor_user_id WHERE s.project_id=? ORDER BY a.id DESC LIMIT 15",
+        (project_id,),
+    ).fetchall()
+    rem_events = db.execute(
+        "SELECT r.id, 'remediation' AS kind, 'Risk Remediation' AS subject, r.details, u.username AS actor, r.created_at "
+        "FROM remediation_activities r JOIN risk_alerts al ON al.id=r.risk_alert_id "
+        "JOIN users u ON u.id=r.actor_user_id WHERE al.project_id=? ORDER BY r.id DESC LIMIT 10",
+        (project_id,),
+    ).fetchall()
+    items = [dict(r) for r in task_events] + [dict(r) for r in rem_events]
+    items.sort(key=lambda x: x["created_at"], reverse=True)
+    return items[:20]
 
 
 def maybe_generate_release_notes_for_completed_sprint(db, project_id: int, sprint_id: int,
@@ -2315,7 +2744,6 @@ def maybe_generate_release_notes_for_completed_sprint(db, project_id: int, sprin
         ).lastrowid
     return {"id": note_id, "sprint_id": sprint_id, "content": content, "task_count": len(tasks)}
 
-
 @app.patch("/api/tasks/{task_id}")
 def update_task(task_id: int, body: TaskUpdateIn, user: dict = Depends(current_user), db=Depends(get_db)):
     task = _task_row(db, task_id)
@@ -2328,12 +2756,22 @@ def update_task(task_id: int, body: TaskUpdateIn, user: dict = Depends(current_u
         raise HTTPException(400, "Provide at least one task field to update.")
     if "status" in changes:
         status = changes["status"]
+        if status not in KANBAN_TRANSITIONS:
+            raise HTTPException(422, "Invalid task status.")
         if status != task["status"] and status not in KANBAN_TRANSITIONS[task["status"]]:
             raise HTTPException(409, f"Task cannot move from {task['status']} to {status}.")
+    if "role" in changes and changes["role"] not in ("Frontend", "Backend", "QA"):
+        raise HTTPException(422, "Role must be Frontend, Backend or QA.")
+    if "story_points" in changes and changes["story_points"] not in FIB:
+        raise HTTPException(422, "Story points must be 1, 2, 3, 5, or 8.")
     for field in ("title", "description", "acceptance_criteria"):
         if field in changes and isinstance(changes[field], str):
             changes[field] = changes[field].strip()
+    if "title" in changes and not 1 <= len(changes["title"]) <= 200:
+        raise HTTPException(422, "Title must be 1-200 characters.")
     if "required_skills" in changes:
+        if not isinstance(changes["required_skills"], list) or len(changes["required_skills"]) > 20:
+            raise HTTPException(422, "Provide up to 20 required skills.")
         skills = list(dict.fromkeys(_canonical_skill(s) for s in changes["required_skills"] if isinstance(s, str) and s.strip()))
         changes.pop("required_skills")
         db.execute("DELETE FROM task_requirements WHERE task_id=?", (task_id,))
@@ -2418,18 +2856,18 @@ def build_srs_pdf(project_name: str, requirement: str, architecture: dict, tasks
 
     buffer = io.BytesIO()
     page_width, _ = A4
-    accent = colors.HexColor("#6257d9")
-    ink = colors.HexColor("#172033")
-    muted = colors.HexColor("#65718a")
-    line = colors.HexColor("#dce2ed")
-    pale = colors.HexColor("#f3f4fb")
+    accent = colors.HexColor("#0052CC")
+    ink = colors.HexColor("#091E42")
+    muted = colors.HexColor("#5E6C84")
+    line = colors.HexColor("#DFE1E6")
+    pale = colors.HexColor("#F4F5F7")
     styles = getSampleStyleSheet()
     styles.add(ParagraphStyle(name="SrsTitle", parent=styles["Title"], fontName="Helvetica-Bold",
-                              fontSize=24, leading=29, alignment=0, textColor=ink, spaceAfter=5))
+                              fontSize=24, leading=30, alignment=0, textColor=ink, spaceAfter=6))
     styles.add(ParagraphStyle(name="SrsEyebrow", parent=styles["Normal"], fontName="Helvetica-Bold",
-                              fontSize=8, leading=10, textColor=accent, spaceAfter=6))
+                              fontSize=8.5, leading=11, textColor=accent, spaceAfter=6))
     styles.add(ParagraphStyle(name="SrsH1", parent=styles["Heading1"], fontName="Helvetica-Bold",
-                              fontSize=15, leading=19, textColor=ink, spaceBefore=13, spaceAfter=7,
+                              fontSize=14.5, leading=19, textColor=accent, spaceBefore=14, spaceAfter=7,
                               keepWithNext=True))
     styles.add(ParagraphStyle(name="SrsH2", parent=styles["Heading2"], fontName="Helvetica-Bold",
                               fontSize=10, leading=13, textColor=accent, spaceBefore=9, spaceAfter=5,
@@ -2850,7 +3288,7 @@ async def run_risk_agent(db, project_id: int, sprint_id: int) -> dict:
     if model_score is not None:
         result["risk_score"] = model_score
         result["high_risk"] = model_score > 70
-        result["risk_source"] = "deepseek_model_estimate_uncalibrated"
+        result["risk_source"] = f"{RISK_MODEL[0]}_model_estimate_uncalibrated"
         factors = dict(result["factors"])
         factors["rule_formula"] = factors.pop("formula", None)
         factors["score_method"] = "Uncalibrated model estimate; historical outcome validation is required."
@@ -3033,11 +3471,13 @@ async def remediate(alert_id: int, user: dict = Depends(require_roles(*MANAGERS)
                            (task["id"], dev["developer_id"])).fetchone()
         db.execute("UPDATE task_assignments SET current=0 WHERE task_id=? AND current=1", (task["id"],))
         db.execute(
-            "INSERT INTO task_assignments(task_id,developer_id,match_score,explanation,assigned_by,created_at) VALUES(?,?,?,?,?,?)",
-            (task["id"], dev["developer_id"], match["compatibility"], match["explanation"], user["id"], now_iso()),
+            "INSERT INTO task_assignments(task_id,developer_id,match_score,explanation,assigned_by,assignment_method,created_at) VALUES(?,?,?,?,?,?,?)",
+            (task["id"], dev["developer_id"], match["compatibility"], match["explanation"], user["id"], "remediation", now_iso()),
         )
-        db.execute("UPDATE tasks SET assigned_to=?,match_score=? WHERE id=?",
-                   (dev["developer_id"], match["compatibility"], task["id"]))
+        db.execute(
+            "UPDATE tasks SET assigned_to=?,match_score=?,assignment_type='manually_assigned',manual_override=1 WHERE id=?",
+            (dev["developer_id"], match["compatibility"], task["id"]),
+        )
         if alert["pull_request_id"]:
             db.execute("UPDATE pull_requests SET reviewer_id=?,review_assigned_at=? WHERE id=?",
                        (dev["developer_id"], now_iso(), alert["pull_request_id"]))
@@ -3046,14 +3486,18 @@ async def remediate(alert_id: int, user: dict = Depends(require_roles(*MANAGERS)
         keep, rest = SPLIT_MAP[task["story_points"]]
         db.execute("UPDATE tasks SET story_points = ? WHERE id = ?", (keep, task["id"]))
         new_task_id = db.execute(
-            "INSERT INTO tasks (sprint_id,title,description,role,status,story_points,acceptance_criteria,required_skills) "
-            "VALUES (?,?,?,?,?,?,?,?)",
+            "INSERT INTO tasks (sprint_id,title,description,role,status,story_points,acceptance_criteria,required_skills,assignment_type) "
+            "VALUES (?,?,?,?,?,?,?,?, 'unassigned')",
             (task["sprint_id"], f"{task['title']} (part 2)", task["description"], task["role"], "todo", rest,
              task["acceptance_criteria"], task["required_skills"]),
         ).lastrowid
         for req in db.execute("SELECT skill,weight FROM task_requirements WHERE task_id=?", (task["id"],)).fetchall():
             db.execute("INSERT INTO task_requirements(task_id,skill,weight) VALUES(?,?,?)",
                        (new_task_id, req["skill"], req["weight"]))
+        if not dev and alert["pull_request_id"]:
+            db.execute("UPDATE pull_requests SET review_assigned_at=? WHERE id=?",
+                       (now_iso(), alert["pull_request_id"]))
+            actions.append("Refreshed PR review window after splitting ticket")
         actions.append(f"Split ticket: {task['story_points']} points -> {keep} + {rest}")
     risk_result = await run_risk_agent(db, alert["project_id"], alert["sprint_id"])
     risk_after = risk_result["risk_score"]
@@ -3161,17 +3605,17 @@ def db_summary(user: dict = Depends(current_user), db=Depends(get_db)):
 @app.get("/api/health")
 async def health():
     agents = [
-        ("Agent 1 — Spec-to-Architecture", (("Qwen2.5-Coder-14B", ARCH_MODEL),)),
-        ("Agent 2 — Task Breakdown and Sizing", (("Mistral-Nemo-12B", TASK_MODEL),)),
-        ("Agent 3 — Skill-Graph Task Matching", (("BGE embeddings", EMBED_MODEL), ("Phi-3.5 rationale", MATCH_MODEL))),
-        ("Agent 4 — Predictive Risk Radar", (("DeepSeek-R1-8B", RISK_MODEL),)),
+        ("Agent 1 — Spec-to-Architecture", ((f"Spec-to-Architecture ({ARCH_MODEL[0]})", ARCH_MODEL),)),
+        ("Agent 2 — Task Breakdown and Sizing", ((f"Task Breakdown ({TASK_MODEL[0]})", TASK_MODEL),)),
+        ("Agent 3 — Skill-Graph Task Matching", ((f"Embeddings ({EMBED_MODEL[0]})", EMBED_MODEL), (f"Match Rationale ({MATCH_MODEL[0]})", MATCH_MODEL))),
+        ("Agent 4 — Predictive Risk Radar", ((f"Risk Radar ({RISK_MODEL[0]})", RISK_MODEL),)),
     ]
 
     async def probe_model(label: str, config: tuple[str, int]) -> dict:
         model, port = config
         try:
             async with httpx.AsyncClient(timeout=0.7, trust_env=False) as client:
-                response = await client.get(f"http://localhost:{port}/api/tags")
+                response = await client.get(f"http://127.0.0.1:{port}/api/tags")
                 response.raise_for_status()
                 names = [str(item.get("name", "")) for item in response.json().get("models", [])]
                 installed = any(model.lower() in candidate.lower() or candidate.lower() in model.lower()
@@ -3188,9 +3632,18 @@ async def health():
                 "model_installed": all(item["model_installed"] for item in models), "models": models}
 
     statuses = await asyncio.gather(*(probe_agent(name, components) for name, components in agents))
-    return {"status": "ok", "agents": statuses, "models_are_never_downloaded_automatically": True}
+    single_model_mode = (ARCH_MODEL[0] == TASK_MODEL[0] == MATCH_MODEL[0] == RISK_MODEL[0] and
+                         ARCH_MODEL[1] == TASK_MODEL[1] == MATCH_MODEL[1] == RISK_MODEL[1])
+    return {
+        "status": "ok",
+        "single_model_mode": single_model_mode,
+        "default_model": DEFAULT_MODEL,
+        "default_port": DEFAULT_PORT,
+        "agents": statuses,
+        "models_are_never_downloaded_automatically": True,
+    }
 
-app.mount("/", StaticFiles(directory=str(BASE_DIR / "static"), html=True), name="static")
+app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True, check_dir=False), name="frontend")
 
 
 if __name__ == "__main__":
