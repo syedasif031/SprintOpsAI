@@ -7,7 +7,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 _test_directory = tempfile.TemporaryDirectory(prefix="sprintops-validation-")
-os.environ["SPRINTOPS_DB"] = str(Path(_test_directory.name) / "validation.db")
+os.environ["SPRINTOPS_TEST_DB"] = str(Path(_test_directory.name) / "validation.db")
 
 import server
 

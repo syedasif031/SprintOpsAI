@@ -10,10 +10,13 @@ import httpx
 from docx import Document
 
 TEST_DIR = tempfile.mkdtemp(prefix="sprintops-test-")
-os.environ["SPRINTOPS_DB"] = os.path.join(TEST_DIR, "test.db")
+os.environ["SPRINTOPS_TEST_DB"] = os.path.join(TEST_DIR, "test.db")
 os.environ["MODEL_TIMEOUT"] = "0.4"
 
 import server
+
+# ASGITransport does not run the FastAPI lifespan automatically.
+server.init_db()
 
 
 def check(name: str, condition: bool) -> None:
@@ -67,7 +70,7 @@ async def main() -> None:
         check("register QA tester", (await client.post("/api/auth/register", json=qa)).status_code == 201)
         check("duplicate account rejected", (await client.post("/api/auth/register", json=pm)).status_code == 409)
 
-        conn = sqlite3.connect(os.environ["SPRINTOPS_DB"])
+        conn = sqlite3.connect(server.db_path())
         row = conn.execute("SELECT password_hash FROM users WHERE username='pm_alex'").fetchone()
         check("password stored as salted PBKDF2 hash", row[0].startswith("pbkdf2_sha256$") and password not in row[0])
         check("WAL mode enabled", conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal")
@@ -85,7 +88,7 @@ async def main() -> None:
         dev_headers = {"Authorization": "Bearer " + dev_login.json()["token"]}
         qa_headers = {"Authorization": "Bearer " + qa_login.json()["token"]}
         check("protected route denies missing token", (await client.get("/api/projects")).status_code == 401)
-        session_db = sqlite3.connect(os.environ["SPRINTOPS_DB"])
+        session_db = sqlite3.connect(server.db_path())
         check("token lookup uses hashed token in database", len(session_db.execute("SELECT token FROM sessions").fetchone()[0]) == 64)
         session_db.close()
         check("current user returns persisted role", (await client.get("/api/auth/me", headers=pm_headers)).json()["role"] == "project_manager")
@@ -228,7 +231,7 @@ async def main() -> None:
 
         # Administrator provisioning remains explicit; there is no public admin self-registration.
         admin_password = "Admin1-" + secrets.token_urlsafe(12)
-        conn = sqlite3.connect(os.environ["SPRINTOPS_DB"])
+        conn = sqlite3.connect(server.db_path())
         conn.execute("INSERT INTO users(username,email,password_hash,full_name,role,created_at) VALUES(?,?,?,?,?,?)",
                      ("admin_root", "admin@example.test", server.hash_password(admin_password), "Test Administrator", "admin", server.now_iso()))
         admin_id = conn.execute("SELECT id FROM users WHERE username='admin_root'").fetchone()[0]

@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx
 
 _test_directory = tempfile.TemporaryDirectory(prefix="sprintops-signin-")
-os.environ["SPRINTOPS_DB"] = str(Path(_test_directory.name) / "signin.db")
+os.environ["SPRINTOPS_TEST_DB"] = str(Path(_test_directory.name) / "signin.db")
 os.environ["MODEL_TIMEOUT"] = "0.3"
 
 import server  # noqa: E402  (database path must be set before importing the app)
@@ -39,6 +39,11 @@ class SignInFlowTests(unittest.IsolatedAsyncioTestCase):
 
     async def asyncTearDown(self):
         await self.client.aclose()
+
+    async def test_frontend_homepage_is_served(self):
+        response = await self.client.get("/")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("text/html", response.headers.get("content-type", ""))
 
     async def test_login_accepts_case_insensitive_username_and_returns_session(self):
         response = await self.client.post(
