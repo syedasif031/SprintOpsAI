@@ -45,6 +45,12 @@ class SignInFlowTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIn("text/html", response.headers.get("content-type", ""))
 
+    async def test_frontend_static_assets_are_served(self):
+        for path in ("/app.js", "/styles.css"):
+            with self.subTest(path=path):
+                response = await self.client.get(path)
+                self.assertEqual(response.status_code, 200)
+
     async def test_login_accepts_case_insensitive_username_and_returns_session(self):
         response = await self.client.post(
             "/api/auth/login",
