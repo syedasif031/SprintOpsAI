@@ -1,0 +1,588 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SprintOps AI — Intelligent Delivery &amp; Sprint Platform</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+
+<!-- =========================================================================
+     AUTHENTICATION VIEW
+     ========================================================================= -->
+<section id="authView" class="auth-shell">
+  <div class="auth-backdrop" aria-hidden="true"></div>
+  <button class="btn-ghost btn-sm auth-theme-btn theme-toggle-btn" type="button" aria-label="Toggle theme">Light</button>
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="auth-logo">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span>SprintOps AI</span>
+      </div>
+      <span class="badge badge-accent mono">qwen2.5:0.5b</span>
+    </div>
+
+    <div class="auth-box-head">
+      <h1 id="authTitle">Sign in</h1>
+      <p id="authSubtitle">Access your SprintOps AI workspace.</p>
+    </div>
+
+    <div class="auth-switch" role="tablist" aria-label="Account access">
+      <button id="tabLogin" type="button" role="tab" aria-controls="loginForm" aria-selected="true">Sign in</button>
+      <button id="tabReg" type="button" role="tab" aria-controls="regForm" aria-selected="false">Create account</button>
+    </div>
+
+    <form id="loginForm">
+      <div class="field">
+        <label for="lUser">Username or email</label>
+        <input id="lUser" autocomplete="username" placeholder="username or email" required>
+      </div>
+      <div class="field">
+        <label for="lPass">Password</label>
+        <div class="pw-wrap">
+          <input id="lPass" type="password" autocomplete="current-password" placeholder="••••••••" required>
+          <button class="pw-toggle password-toggle" type="button" data-password="lPass">Show</button>
+        </div>
+      </div>
+      <button class="btn-primary auth-submit" type="submit"><span id="loginButtonLabel">Sign in</span></button>
+    </form>
+
+    <form id="regForm" class="hide">
+      <div class="form-grid-2">
+        <div class="field">
+          <label for="rName">Full name</label>
+          <input id="rName" autocomplete="name" placeholder="Alex Morgan" required maxlength="120">
+        </div>
+        <div class="field">
+          <label for="rUser">Username</label>
+          <input id="rUser" autocomplete="username" placeholder="alex_dev" required minlength="3" maxlength="30" pattern="[A-Za-z0-9_]+">
+        </div>
+      </div>
+      <div class="field">
+        <label for="rEmail">Work email</label>
+        <input id="rEmail" type="email" autocomplete="email" placeholder="alex@company.com" required maxlength="254">
+      </div>
+      <div class="form-grid-2">
+        <div class="field">
+          <label for="rPass">Password</label>
+          <div class="pw-wrap">
+            <input id="rPass" type="password" autocomplete="new-password" placeholder="8+ chars, letter &amp; digit" required minlength="8" maxlength="128">
+            <button class="pw-toggle password-toggle" type="button" data-password="rPass">Show</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="rConfirm">Confirm password</label>
+          <div class="pw-wrap">
+            <input id="rConfirm" type="password" autocomplete="new-password" placeholder="Repeat password" required minlength="8" maxlength="128">
+            <button class="pw-toggle password-toggle" type="button" data-password="rConfirm">Show</button>
+          </div>
+        </div>
+      </div>
+      <div class="form-grid-2">
+        <div class="field">
+          <label for="rRole">Role</label>
+          <select id="rRole">
+            <option value="project_manager">Project Manager</option>
+            <option value="developer">Software Engineer</option>
+            <option value="qa_tester">QA Tester</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="rExp">Skills <span class="muted">(optional)</span></label>
+          <input id="rExp" placeholder="Python, SQL, React" maxlength="200">
+        </div>
+      </div>
+      <button class="btn-primary auth-submit" type="submit"><span id="registerButtonLabel">Create account</span></button>
+    </form>
+
+    <div id="authMsg" aria-live="polite" role="status"></div>
+  </div>
+</section>
+
+<!-- =========================================================================
+     MAIN SAAS APPLICATION SHELL
+     ========================================================================= -->
+<div id="appView" class="app-shell hide">
+  <div id="sidebarOverlay" class="sidebar-overlay"></div>
+
+  <aside id="sidebar" class="sidebar" aria-label="Main navigation">
+    <div class="sidebar-brand">
+      <div class="brand-left">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <div class="brand-text">
+          <strong>SprintOps AI</strong>
+          <span class="mono" id="sidebarModelBadge">qwen2.5:0.5b</span>
+        </div>
+      </div>
+      <button id="collapseSidebarBtn" class="btn-subtle btn-icon" type="button" title="Toggle sidebar" aria-label="Toggle sidebar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+    </div>
+
+    <nav class="sidebar-nav">
+      <div class="nav-section">
+        <div class="nav-section-title">Workspace</div>
+        <button class="nav-item active" data-view="overview" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          <span class="nav-label">Overview</span>
+        </button>
+        <button class="nav-item" data-view="projects" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 012-2h5l2 2h7a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
+          <span class="nav-label">Projects</span>
+        </button>
+        <button class="nav-item" data-view="tasks" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
+          <span class="nav-label">My Tasks</span>
+        </button>
+      </div>
+
+      <div class="nav-section">
+        <div class="nav-section-title">Planning &amp; AI</div>
+        <button class="nav-item mgr-only" data-view="ai-workspace" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L15 8.5L22 9.3L17 14L18.2 21L12 17.7L5.8 21L7 14L2 9.3L9 8.5z"/></svg>
+          <span class="nav-label">AI Workspace</span>
+        </button>
+        <button class="nav-item" data-view="architecture" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="6" rx="1"/><rect x="3" y="15" width="7" height="6" rx="1"/><rect x="14" y="15" width="7" height="6" rx="1"/><path d="M12 9v3M6.5 12h11M6.5 12v3M17.5 12v3"/></svg>
+          <span class="nav-label">Architecture</span>
+        </button>
+        <button class="nav-item" data-view="allocation" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+          <span class="nav-label">Task Breakdown</span>
+          <span id="navUnassignedBadge" class="nav-badge hide">0</span>
+        </button>
+        <button class="nav-item" data-view="matching" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="7" r="4"/><path d="M3 21v-2a4 4 0 014-4h4a4 4 0 014 4v2"/><path d="M16 11l2 2 4-4"/></svg>
+          <span class="nav-label">Skill Matching</span>
+        </button>
+      </div>
+
+      <div class="nav-section">
+        <div class="nav-section-title">Execution</div>
+        <button class="nav-item" data-view="kanban" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="14" rx="1"/></svg>
+          <span class="nav-label">Kanban Board</span>
+        </button>
+        <button class="nav-item" data-view="risk" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <span class="nav-label">Risk Radar</span>
+          <span id="navRiskBadge" class="nav-badge danger hide">0</span>
+        </button>
+      </div>
+
+      <div class="nav-section">
+        <div class="nav-section-title">System</div>
+        <button class="nav-item" data-view="agents" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+          <span class="nav-label">AI Agents</span>
+        </button>
+        <button class="nav-item mgr-only" data-view="release" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span class="nav-label">Release Notes</span>
+        </button>
+        <button class="nav-item skill-only" data-view="skills" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          <span class="nav-label">My Skills</span>
+        </button>
+        <button class="nav-item" data-view="settings" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+          <span class="nav-label">Settings</span>
+        </button>
+      </div>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="avatar" id="userAvatar">SP</div>
+      <div class="user-meta">
+        <strong id="whoName">User</strong>
+        <span id="whoRole">Role</span>
+      </div>
+      <button id="logoutBtn" class="btn-subtle btn-icon" type="button" title="Sign out" aria-label="Sign out">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+      </button>
+    </div>
+  </aside>
+
+  <div class="main-col">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="mobileMenuBtn" class="btn-ghost btn-icon mobile-menu-btn" type="button" aria-label="Open navigation">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+        <h1 id="viewTitle" class="page-heading">Overview</h1>
+      </div>
+      <div class="topbar-right">
+        <select id="projectSelect" class="project-select" aria-label="Active project"></select>
+        <div class="search-input-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="globalSearch" type="search" placeholder="Filter tasks or projects...">
+        </div>
+        <button id="notifBtn" class="btn-ghost btn-icon notif-btn" type="button" title="Alerts &amp; unassigned tasks" aria-label="Notifications">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
+          <span id="notifDot" class="notif-dot hide"></span>
+        </button>
+        <button id="themeToggle" class="btn-ghost btn-sm theme-toggle-btn" type="button">Light</button>
+      </div>
+    </header>
+
+    <main class="workspace-content">
+      <div id="appMsg" aria-live="polite"></div>
+
+      <!-- 1. OVERVIEW DASHBOARD -->
+      <section id="view-overview" class="view stack">
+        <div id="kpiGrid" class="kpi-grid"></div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div><h2 class="card-title">Project &amp; Sprint Progress</h2><p class="card-subtitle" id="ovProjectSub">Select a project to inspect sprint delivery.</p></div>
+              <button class="btn-ghost btn-sm" type="button" data-goto="kanban">Open Kanban</button>
+            </div>
+            <div id="ovProjectBody"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <div><h2 class="card-title">Risk &amp; Bottleneck Overview</h2><p class="card-subtitle">Real-time sprint risk telemetry and open alerts.</p></div>
+              <button class="btn-ghost btn-sm" type="button" data-goto="risk">Risk Radar</button>
+            </div>
+            <div id="ovRiskBody"></div>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div><h2 class="card-title">AI Task Allocation Distribution</h2><p class="card-subtitle">Workload-balanced developer distribution.</p></div>
+              <button class="btn-ghost btn-sm" type="button" data-goto="allocation">Manage Assignments</button>
+            </div>
+            <div id="ovAllocBody"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <div><h2 class="card-title">Recent Activities</h2><p class="card-subtitle">Live audit trail from SQLite records.</p></div>
+            </div>
+            <div id="ovActivityBody" class="activity-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. PROJECTS & TEAM -->
+      <section id="view-projects" class="view stack hide">
+        <div class="grid-sidebar-split">
+          <div class="stack">
+            <div class="card mgr-only" id="newProjCard">
+              <div class="card-header"><h2 class="card-title">Create New Project</h2></div>
+              <form id="projForm">
+                <div class="field"><label for="pName">Project name</label><input id="pName" required placeholder="e.g. Checkout Platform"></div>
+                <div class="field"><label for="pDesc">Description</label><textarea id="pDesc" style="min-height:74px" placeholder="Brief goal and delivery scope..."></textarea></div>
+                <button class="btn-primary" type="submit">Create Project</button>
+              </form>
+            </div>
+            <div class="card mgr-only" id="teamCard">
+              <div class="card-header"><div><h2 class="card-title">Project Team</h2><p class="card-subtitle">Add registered engineers and QA testers.</p></div></div>
+              <form id="memberForm" class="row" style="margin-bottom:10px">
+                <input id="memberUsername" required minlength="3" maxlength="30" placeholder="Username (e.g. dev_sara)" style="flex:1;min-width:160px">
+                <button class="btn-primary" type="submit">Add Member</button>
+              </form>
+              <div id="memberMsg"></div>
+              <div id="memberBox" class="stack" style="gap:6px;margin-top:10px"></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <div><h2 class="card-title">All Workspace Projects</h2><p class="card-subtitle">Click a project card to switch active context.</p></div>
+            </div>
+            <div id="projList" class="grid-2"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. MY TASKS -->
+      <section id="view-tasks" class="view stack hide">
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title" id="myTasksHeading">Tasks</h2><p class="card-subtitle" id="myTasksSub">Track status, acceptance criteria, and assignment explanations.</p></div>
+            <button class="btn-ghost btn-sm" type="button" data-goto="kanban">Kanban View</button>
+          </div>
+          <div id="myTasksBody"></div>
+        </div>
+      </section>
+
+      <!-- 4. AI WORKSPACE -->
+      <section id="view-ai-workspace" class="view stack hide">
+        <div class="card" id="genCard">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Multi-Agent Feature Intake &amp; Orchestration</h2>
+              <p class="card-subtitle">Submit product requirements or upload DOC, DOCX, or PDF specs to draft architecture and launch sprint planning.</p>
+            </div>
+            <button class="btn-ghost btn-sm" type="button" id="loadExampleBtn">Load Online Store Example</button>
+          </div>
+          <form id="genForm">
+            <div class="field">
+              <label for="gText">Feature specification</label>
+              <textarea id="gText" style="min-height:140px" placeholder="Describe target users, core workflows, business rules, data integrity requirements, and failure states..."></textarea>
+            </div>
+            <div class="field">
+              <label>Specification document (DOC, DOCX, or text-based PDF · max 10 MB)</label>
+              <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload specification file">
+                <input id="gFile" type="file" accept=".doc,.docx,.pdf">
+                <div style="font-weight:500">Drop a DOC, DOCX, or PDF file here, or click to browse</div>
+                <div class="muted" style="margin-top:4px">Extracted text is merged with the description above.</div>
+                <div id="filePreview" class="hide"></div>
+              </div>
+            </div>
+            <div class="row-between" style="margin-top:14px">
+              <span class="muted">Step 1 runs Agent 1 (Architecture). Approving the draft launches Agents 2–4 &amp; automatic task allocation.</span>
+              <button class="btn-primary btn-lg" id="launchAiBtn" type="submit">Launch Multi-Agent Orchestration</button>
+            </div>
+          </form>
+          <div id="genMsg"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title">Orchestration Pipeline</h2><p class="card-subtitle">Live execution state persisted per specification run.</p></div>
+            <button class="btn-ghost btn-sm" type="button" data-goto="architecture">Inspect Architecture</button>
+          </div>
+          <div id="aiPipelineBox" class="agent-pipeline"></div>
+        </div>
+
+        <div id="aiResultSummary" class="card hide"></div>
+      </section>
+
+      <!-- 5. ARCHITECTURE VIEWER -->
+      <section id="view-architecture" class="view stack hide">
+        <div class="card">
+          <div class="card-header">
+            <div class="tab-bar" role="tablist">
+              <button class="tab-btn active" type="button" data-tab="overview">Overview</button>
+              <button class="tab-btn" type="button" data-tab="ddl">Database Schema</button>
+              <button class="tab-btn" type="button" data-tab="eps">API Endpoints</button>
+              <button class="tab-btn" type="button" data-tab="mer">System Flowchart</button>
+            </div>
+            <div class="row">
+              <button class="btn-ghost btn-sm" type="button" id="dlPdfBtn">Download SRS PDF</button>
+              <button class="btn-ghost btn-sm" type="button" id="dlMdBtn">Markdown</button>
+            </div>
+          </div>
+          <div id="srsMsg" aria-live="polite"></div>
+          <div id="archStatus" class="msg hide" aria-live="polite"></div>
+          <details id="archRequirement" class="hide" style="margin:10px 0">
+            <summary class="muted" style="cursor:pointer;font-weight:500">Show original feature requirement</summary>
+            <pre id="archRequirementText" class="code-block" style="margin-top:8px"></pre>
+          </details>
+          <div id="archBox" style="margin-top:12px"></div>
+          <div id="archDiagram" style="margin-top:12px"></div>
+
+          <div id="archReview" class="hide" style="margin-top:18px;padding-top:16px;border-top:1px solid var(--border)">
+            <div class="msg warn" style="margin-top:0;margin-bottom:14px">
+              <strong>Manager Review Gate:</strong> Inspect or edit the generated SQL, endpoints, and Mermaid flowchart below, then approve to run Task Breakdown, Skill Matching, Auto-Assignment, and Risk Radar.
+            </div>
+            <div class="field"><label for="editDdl">SQL Schema (SQLite DDL)</label><textarea id="editDdl" class="mono"></textarea></div>
+            <div class="field"><label for="editEndpoints">API Endpoints (JSON)</label><textarea id="editEndpoints" class="mono"></textarea></div>
+            <div class="field"><label for="editMermaid">Mermaid Flowchart Source</label><textarea id="editMermaid" class="mono"></textarea></div>
+            <div class="row">
+              <button class="btn-ghost" type="button" id="saveArchBtn">Save Architecture Edits</button>
+              <button class="btn-primary" type="button" id="approveArchBtn">Approve Architecture &amp; Generate Sprint</button>
+            </div>
+            <div id="archReviewMsg"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. TASK BREAKDOWN & AUTOMATIC ALLOCATION -->
+      <section id="view-allocation" class="view stack hide">
+        <div id="allocSummaryCard" class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Automatic Task Allocation &amp; Breakdown</h2>
+              <p class="card-subtitle">AI assigns tasks to eligible developers by skill compatibility and current workload. Manager overrides are always preserved.</p>
+            </div>
+            <button id="reRunAutoAssignBtn" class="btn-primary btn-sm mgr-only" type="button">Run AI Auto-Allocation</button>
+          </div>
+          <div id="allocSummaryBody"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="row">
+              <div class="tab-bar" id="allocRoleTabs">
+                <button class="tab-btn active" type="button" data-role-filter="ALL">All</button>
+                <button class="tab-btn" type="button" data-role-filter="Frontend">Frontend</button>
+                <button class="tab-btn" type="button" data-role-filter="Backend">Backend</button>
+                <button class="tab-btn" type="button" data-role-filter="QA">QA</button>
+              </div>
+              <select id="allocTypeFilter" style="width:auto;min-height:34px;height:34px;font-size:12.5px">
+                <option value="ALL">All Assignment Types</option>
+                <option value="ai_assigned">AI Assigned</option>
+                <option value="manually_assigned">Manually Assigned</option>
+                <option value="unassigned">Unassigned</option>
+              </select>
+            </div>
+          </div>
+          <div id="taskBox"></div>
+        </div>
+      </section>
+
+      <!-- 7. SKILL-GRAPH MATCHING -->
+      <section id="view-matching" class="view stack hide">
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title">Skill-Graph Developer Matching</h2><p class="card-subtitle">Compare required task skills against verified team profiles and current sprint workload.</p></div>
+          </div>
+          <div class="row" style="margin-bottom:14px">
+            <select id="matchTask" disabled style="flex:1;min-width:240px"></select>
+            <button id="matchBtn" class="btn-primary" type="button" disabled>Rank Available Developers</button>
+          </div>
+          <p id="matchHint" class="muted" style="margin:0 0 10px">Select a project and generate sprint tasks to evaluate candidates.</p>
+          <div id="matchBox"></div>
+        </div>
+      </section>
+
+      <!-- 8. KANBAN BOARD -->
+      <section id="view-kanban" class="view stack hide">
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title">Interactive Sprint Kanban</h2><p class="card-subtitle">Drag cards across To Do, In Progress, In Review, and Done. All transitions validate and persist to SQLite.</p></div>
+            <div class="row">
+              <select id="kanbanRoleFilter" style="width:auto;min-height:32px;height:32px;font-size:12.5px">
+                <option value="ALL">All Categories</option>
+                <option value="Frontend">Frontend</option>
+                <option value="Backend">Backend</option>
+                <option value="QA">QA</option>
+              </select>
+              <button class="btn-ghost btn-sm" type="button" data-goto="allocation">Assignments</button>
+            </div>
+          </div>
+          <div id="taskMsg"></div>
+          <div id="boardBox" class="kanban-board" style="margin-top:12px"></div>
+        </div>
+      </section>
+
+      <!-- 9. PREDICTIVE RISK RADAR -->
+      <section id="view-risk" class="view stack hide">
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title">Predictive Risk Radar</h2><p class="card-subtitle">Monitors stalled pull requests (&gt;48h), pending reviews, and remaining sprint velocity.</p></div>
+            <div class="row">
+              <button id="assessRiskBtn" class="btn-ghost btn-sm" type="button">Recalculate Risk</button>
+              <button id="stallBtn" class="btn-warning btn-sm mgr-only" type="button">Simulate 72h Stalled PR</button>
+            </div>
+          </div>
+          <div id="riskHeroBody"></div>
+          <div id="remMsg"></div>
+        </div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header"><h2 class="card-title">Open Risk Alerts &amp; Bottlenecks</h2></div>
+            <div id="alertBox" class="stack" style="gap:10px"></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><h2 class="card-title">Pull Requests &amp; Review Telemetry</h2></div>
+            <form id="prForm" class="row" style="margin-bottom:12px">
+              <select id="prTask" style="flex:1;min-width:160px"></select>
+              <input id="prTitle" required minlength="3" maxlength="200" placeholder="PR title" style="flex:1;min-width:160px">
+              <button id="prSubmitBtn" class="btn-primary btn-sm" type="submit" disabled>Record PR</button>
+            </form>
+            <div id="prMsg"></div>
+            <div id="prBox" class="stack" style="gap:8px;margin-top:10px"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 10. LIVE AI AGENTS -->
+      <section id="view-agents" class="view stack hide">
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title">Local Model Health &amp; Runtime</h2><p class="card-subtitle">Unified single-model configuration optimized for low-memory environments.</p></div>
+            <button id="refreshHealthBtn" class="btn-ghost btn-sm" type="button">Probe Ollama Endpoint</button>
+          </div>
+          <div id="healthBox"></div>
+        </div>
+        <div class="card">
+          <div class="card-header"><div><h2 class="card-title">Four-Stage Agent Execution Log</h2><p class="card-subtitle">Latest persisted status, progress, and fallback state for the active project.</p></div></div>
+          <div id="agentBox" class="agent-pipeline"></div>
+        </div>
+      </section>
+
+      <!-- 11. RELEASE NOTES -->
+      <section id="view-release" class="view stack hide">
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title">Sprint Release Notes</h2><p class="card-subtitle">Generated strictly from persisted tasks currently marked Done.</p></div>
+            <div class="row">
+              <button id="releaseBtn" class="btn-primary btn-sm" type="button">Generate Preview</button>
+              <button id="copyReleaseBtn" class="btn-ghost btn-sm" type="button">Copy Markdown</button>
+              <button id="releaseDownloadBtn" class="btn-ghost btn-sm" type="button">Download .md</button>
+            </div>
+          </div>
+          <div id="releaseMsg"></div>
+          <pre id="releaseBox" class="code-block" style="margin-top:12px">Complete at least one sprint task in Kanban (Done), then click Generate Preview.</pre>
+        </div>
+      </section>
+
+      <!-- 12. MY SKILLS -->
+      <section id="view-skills" class="view stack hide">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header"><div><h2 class="card-title">My Skill Profile</h2><p class="card-subtitle">Used by Agent 3 for skill-graph matching and workload-aware auto-allocation.</p></div></div>
+            <form id="profileForm">
+              <div class="field"><label for="profileName">Full name</label><input id="profileName" required></div>
+              <div class="form-grid-2">
+                <div class="field"><label for="profileYears">Years of experience</label><input id="profileYears" type="number" min="0" max="60" value="0"></div>
+                <div class="field"><label for="profileAvailability">Availability</label><select id="profileAvailability"><option value="available">available</option><option value="busy">busy</option><option value="unavailable">unavailable</option></select></div>
+              </div>
+              <div class="field"><label for="profileSkills">Skills (comma separated)</label><input id="profileSkills" placeholder="Python, FastAPI, SQL, Pytest"></div>
+              <button class="btn-primary" type="submit">Save Skill Profile</button>
+            </form>
+            <div id="profileMsg"></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><div><h2 class="card-title">Team Skills &amp; Capacity Directory</h2><p class="card-subtitle">Registered engineers &amp; QA testers with active sprint workload.</p></div></div>
+            <div id="developerList" class="stack" style="gap:10px"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 13. SETTINGS & ADMIN -->
+      <section id="view-settings" class="view stack hide">
+        <div id="adminCard" class="card hide">
+          <div class="card-header"><div><h2 class="card-title">User &amp; Role Administration</h2><p class="card-subtitle">Manage registered workspace accounts and RBAC roles.</p></div></div>
+          <div id="adminMsg"></div>
+          <div id="userBox"></div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title">Database &amp; System Status</h2><p class="card-subtitle">Live SQLite WAL row counts across workflow tables.</p></div>
+            <button id="dbBtn" class="btn-ghost btn-sm" type="button">Refresh Counts</button>
+          </div>
+          <div id="dbBox" class="grid-3" style="gap:10px"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- =========================================================================
+     MODAL & TOAST CONTAINERS
+     ========================================================================= -->
+<div id="modalBackdrop" class="modal-backdrop hide" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="modalTitle">Modal</h3>
+      <button id="modalCloseBtn" class="btn-subtle btn-icon" type="button" aria-label="Close">✕</button>
+    </div>
+    <div id="modalBody" class="modal-body"></div>
+    <div id="modalFooter" class="modal-footer"></div>
+  </div>
+</div>
+
+<div id="toastStack" class="toast-stack" aria-live="polite"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>
