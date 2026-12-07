@@ -1,1132 +1,588 @@
 <!doctype html>
 <html lang="en" data-theme="dark">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SprintOps AI</title>
-<style>
-  :root { --bg:#f4f6fb; --card:#fff; --line:#e5e9f2; --text:#172033; --mute:#69758b; --acc:#6558d9; --acc-dark:#5144c4; --ok:#18845f; --bad:#c63f55; --warn:#a76a08; --shadow:0 12px 32px rgba(28,39,70,.07); }
-  * { box-sizing:border-box; }
-  html { scroll-behavior:smooth; }
-  body { margin:0; min-height:100vh; background:radial-gradient(ellipse at 15% 0%,#edf0ff 0,transparent 35%),var(--bg); color:var(--text); font:15px/1.5 Inter,"Segoe UI",system-ui,sans-serif; }
-  header { position:sticky; top:0; z-index:5; display:flex; justify-content:space-between; align-items:center; gap:20px; padding:13px clamp(18px,4vw,48px); background:rgba(255,255,255,.9); border-bottom:1px solid rgba(229,233,242,.9); backdrop-filter:blur(14px); }
-  header h1 { display:flex; align-items:center; gap:10px; margin:0; font-size:18px; font-weight:750; letter-spacing:-.04em; }
-  .brand-mark { display:grid; place-items:center; width:34px; height:34px; color:white; border-radius:11px; background:linear-gradient(145deg,#897bf3,#5345c5); box-shadow:0 5px 12px rgba(101,88,217,.24); font-size:16px; }
-  .brand-ai { color:var(--acc); }
-  .header-note { color:var(--mute); font-size:13px; }
-  main { max-width:1480px; margin:0 auto; padding:24px clamp(14px,3vw,38px) 56px; }
-  .grid { display:grid; grid-template-columns:minmax(285px,340px) minmax(0,1fr); gap:20px; align-items:start; }
-  @media (max-width:980px){ .grid{grid-template-columns:1fr;} }
-  .card { min-width:0; background:var(--card); border:1px solid var(--line); border-radius:16px; padding:20px; margin-bottom:18px; box-shadow:var(--shadow); }
-  .card h2 { margin:0 0 12px; font-size:16px; font-weight:700; letter-spacing:-.02em; }
-  label { display:block; margin:12px 0 5px; color:#46536b; font-size:13px; font-weight:600; }
-  input, select, textarea { width:100%; min-height:42px; padding:9px 12px; background:#fff; color:var(--text); border:1px solid #dce2ed; border-radius:9px; outline:none; font:inherit; transition:border-color .16s,box-shadow .16s; }
-  input::placeholder,textarea::placeholder { color:#9aa4b6; }
-  input:focus,select:focus,textarea:focus { border-color:#8d82e7; box-shadow:0 0 0 3px rgba(101,88,217,.12); }
-  textarea { min-height:110px; resize:vertical; }
-  button { display:inline-flex; justify-content:center; align-items:center; gap:8px; background:var(--acc); color:#fff; border:0; border-radius:9px; padding:9px 15px; font:inherit; font-weight:650; cursor:pointer; margin-top:10px; transition:background .16s,transform .16s,box-shadow .16s; }
-  button:hover { background:var(--acc-dark); box-shadow:0 5px 12px rgba(81,68,196,.16); }
-  button:active { transform:translateY(1px); }
-  button:disabled { opacity:.65; cursor:wait; box-shadow:none; }
-  button:focus-visible,a:focus-visible { outline:3px solid rgba(101,88,217,.38); outline-offset:2px; }
-  button.ghost { background:#fff; border:1px solid var(--line); color:#45516a; box-shadow:none; }
-  button.ghost:hover { color:var(--acc-dark); border-color:#b7b0ef; background:#f8f7ff; }
-  button.warn { background:#f0b84e; color:#392a11; }
-  .tabs { display:flex; gap:8px; margin-bottom:8px; }
-  .tabs button { margin:0; }
-  .msg { padding:10px 12px; border-radius:9px; margin-top:12px; font-size:13px; }
-  .msg.err { background:#fff0f1; color:#9d293d; border:1px solid #f6d4d9; } .msg.ok { background:#eaf8f1; color:#176d50; border:1px solid #cfeddd; } .msg.warn { background:#fff6df; color:#805209; border:1px solid #f4e1aa; }
-  pre { background:#f6f7fb; color:#263249; border:1px solid var(--line); border-radius:10px; padding:12px; overflow:auto; font:12px/1.55 "Cascadia Code","JetBrains Mono",monospace; max-height:300px; margin:8px 0; }
-  table { width:100%; border-collapse:collapse; font-size:13px; }
-  th, td { text-align:left; padding:9px 10px; border-bottom:1px solid var(--line); }
-  th { color:var(--mute); font-weight:650; }
-  .pill { display:inline-block; padding:3px 9px; border-radius:20px; background:#f0efff; color:#5144c4; font-size:12px; }
-  .hide { display:none !important; }
-  .proj { padding:11px 12px; border:1px solid var(--line); border-radius:10px; margin-bottom:8px; cursor:pointer; background:#fff; transition:border-color .16s,background .16s; }
-  .proj:hover, .proj.sel { border-color:#9c93e9; background:#faf9ff; }
-  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
-  .nav { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 18px; padding:9px; border:1px solid var(--line); border-radius:13px; background:#fff; box-shadow:var(--shadow); }
-  .nav a { color:#536078; border:1px solid transparent; border-radius:8px; padding:7px 11px; text-decoration:none; font-size:13px; font-weight:600; }
-  .nav a:hover { border-color:#e2defe; color:var(--acc-dark); background:#f7f6ff; }
-  .kanban { display:grid; grid-template-columns:repeat(4,minmax(190px,1fr)); gap:12px; overflow:auto; padding-bottom:4px; }
-  @media(max-width:980px){.kanban{grid-template-columns:repeat(2,minmax(210px,1fr));}}
-  @media(max-width:560px){.kanban{grid-template-columns:1fr;}}
-  .kan-col { min-height:150px; padding:12px; border:1px solid var(--line); border-radius:12px; background:#f8f9fc; }
-  .kan-col h3 { margin:0 0 10px; font-size:13px; color:#59667c; }
-  .task-card { background:#fff; border:1px solid #e3e7f0; border-radius:10px; padding:12px; margin:9px 0; cursor:grab; box-shadow:0 3px 9px rgba(35,48,79,.04); }
-  .task-card:active { cursor:grabbing; }
-  .task-card strong { display:block; font-size:13px; margin-bottom:5px; }
-  .task-card small { color:var(--mute); }
-  .task-card button { padding:5px 9px; font-size:12px; margin-top:7px; }
-  .progress { height:7px; background:#ebedf5; border-radius:9px; overflow:hidden; margin-top:9px; }
-  .progress span { display:block; height:100%; background:linear-gradient(90deg,#887af1,#5f55d6); }
-  .agent { border-bottom:1px solid var(--line); padding:10px 0; }
-  .agent:last-child { border:0; }
-  .agent small { display:block; color:var(--mute); margin-top:4px; }
-  .risk-score { font-size:34px; font-weight:750; letter-spacing:-.04em; }
-  .skill-chip { display:inline-block; border:1px solid #e3e1f5; border-radius:20px; padding:3px 9px; margin:3px; font-size:11px; color:#564caa; background:#f8f7ff; }
-  .inline { display:flex; gap:10px; align-items:center; }
-  .inline > * { flex:1; min-width:0; }
-  .muted { color:var(--mute); font-size:12px; }
-  .card:target { outline:2px solid rgba(101,88,217,.34); outline-offset:2px; }
-  .auth-layout { display:grid; grid-template-columns:1.04fr .96fr; width:min(1120px,100%); min-height:650px; margin:32px auto; overflow:hidden; border:1px solid #e1e5f0; border-radius:24px; background:#fff; box-shadow:0 24px 70px rgba(32,40,84,.12); }
-  .auth-visual { position:relative; display:flex; flex-direction:column; justify-content:space-between; overflow:hidden; padding:clamp(30px,5vw,58px); color:#fff; background:radial-gradient(ellipse at 84% 5%,rgba(154,143,255,.48),transparent 34%),linear-gradient(145deg,#20244c,#332d78 54%,#5144aa); }
-  .auth-visual:after { content:""; position:absolute; width:420px; height:420px; right:-180px; bottom:-215px; border:1px solid rgba(255,255,255,.12); border-radius:50%; box-shadow:0 0 0 32px rgba(255,255,255,.025),0 0 0 72px rgba(255,255,255,.025),0 0 0 112px rgba(255,255,255,.025); }
-  .auth-brand { display:flex; align-items:center; gap:10px; position:relative; z-index:1; font-size:14px; font-weight:700; letter-spacing:.02em; }
-  .auth-brand-mark { display:grid; place-items:center; width:36px; height:36px; border:1px solid rgba(255,255,255,.3); border-radius:12px; background:rgba(255,255,255,.12); font-size:17px; }
-  .auth-copy { position:relative; z-index:1; max-width:465px; margin-top:44px; }
-  .eyebrow { display:inline-flex; align-items:center; gap:8px; color:#d9d5ff; font-size:11px; font-weight:750; letter-spacing:.13em; text-transform:uppercase; }
-  .eyebrow:before { content:""; width:18px; height:1px; background:#aaa1ff; }
-  .auth-copy h2 { max-width:460px; margin:18px 0 14px; color:#fff; font-size:clamp(32px,4.1vw,50px); line-height:1.08; letter-spacing:-.055em; }
-  .auth-copy h2 span { color:#bcb5ff; }
-  .auth-copy p { max-width:420px; margin:0; color:#d1d3eb; font-size:15px; line-height:1.7; }
-  .feature-list { display:grid; gap:13px; padding:0; margin:28px 0 0; list-style:none; color:#f2f1ff; font-size:13px; }
-  .feature-list li { display:flex; align-items:center; gap:10px; }
-  .feature-check { display:grid; place-items:center; width:21px; height:21px; border-radius:7px; background:rgba(177,169,255,.2); color:#e1ddff; font-size:12px; }
-  .auth-art { position:relative; z-index:1; width:min(100%,420px); margin:28px auto 0; padding:16px; border:1px solid rgba(255,255,255,.18); border-radius:16px; background:rgba(255,255,255,.1); box-shadow:0 18px 35px rgba(15,13,50,.18); backdrop-filter:blur(8px); transform:rotate(-2deg); }
-  .art-head { display:flex; align-items:center; gap:7px; padding-bottom:12px; border-bottom:1px solid rgba(255,255,255,.14); }
-  .art-dot { width:7px; height:7px; border-radius:50%; background:#d1cdff; opacity:.85; }
-  .art-title { margin-left:4px; color:#eae9ff; font-size:10px; font-weight:650; }
-  .art-row { display:grid; grid-template-columns:1fr 55px; align-items:center; gap:12px; padding:11px 0 0; }
-  .art-line { height:7px; border-radius:9px; background:rgba(255,255,255,.22); }
-  .art-line.short { width:56%; height:5px; margin-top:6px; opacity:.7; }
-  .art-tag { justify-self:end; padding:3px 7px; border-radius:10px; background:rgba(172,245,215,.17); color:#c5f3df; font-size:9px; }
-  .auth-panel { display:flex; flex-direction:column; justify-content:center; padding:clamp(28px,5vw,60px); }
-  .auth-panel .eyebrow { color:var(--acc); }
-  .auth-panel .eyebrow:before { background:#8c82e2; }
-  .auth-heading h2 { margin:14px 0 6px; font-size:30px; line-height:1.15; letter-spacing:-.045em; }
-  .auth-heading p { margin:0; color:var(--mute); font-size:14px; }
-  .auth-tabs { display:grid; grid-template-columns:1fr 1fr; gap:5px; padding:5px; margin:26px 0 18px; border:1px solid #eceef4; border-radius:11px; background:#f7f8fb; }
-  .auth-tabs button { min-height:39px; margin:0; border:0; background:transparent; color:#68738a; box-shadow:none; font-size:13px; }
-  .auth-tabs button:hover { background:#eeedfa; color:var(--acc-dark); box-shadow:none; }
-  .auth-tabs button[aria-selected="true"] { background:#fff; color:#40369d; box-shadow:0 2px 7px rgba(37,43,72,.1); }
-  .auth-form label { margin:13px 0 6px; font-size:12px; color:#424f66; }
-  .input-wrap { position:relative; }
-  .input-wrap input { min-height:46px; padding-left:39px; }
-  .input-icon { position:absolute; top:50%; left:13px; z-index:1; color:#929bb0; font-size:15px; transform:translateY(-50%); }
-  .input-wrap input.password-input { padding-right:70px; }
-  .password-toggle { position:absolute; top:50%; right:9px; margin:0; padding:5px 7px; border:0; background:transparent; color:#747f96; box-shadow:none; font-size:11px; transform:translateY(-50%); }
-  .password-toggle:hover { background:#f1f0fb; color:var(--acc-dark); box-shadow:none; }
-  .caps-lock-hint { margin-top:6px; color:#8b5c0c; font-size:12px; }
-  .auth-meta { display:flex; justify-content:space-between; gap:10px; margin:12px 0 4px; color:#828ca0; font-size:11px; }
-  .primary-button { width:100%; min-height:46px; justify-content:space-between; padding:10px 15px; margin-top:18px; border-radius:10px; }
-  .primary-button span:first-child { flex:1; text-align:center; padding-left:18px; }
-  .auth-help { margin:14px 0 0; color:#7b869b; font-size:11px; line-height:1.55; text-align:center; }
-  .auth-foot { margin:24px 0 0; padding-top:16px; border-top:1px solid #eef0f5; color:#8993a6; font-size:11px; text-align:center; }
-  #authMsg:empty { display:none; }
-  #archReview textarea { min-height:105px; font:12px/1.45 "Cascadia Code","JetBrains Mono",monospace; }
-  .arch-actions { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
-  .flow-svg { display:block; width:100%; min-height:160px; max-height:520px; background:#fbfcff; border:1px solid var(--line); border-radius:10px; }
-  .flow-node { fill:#fff; stroke:#7166d9; stroke-width:1.5; }
-  .flow-label { fill:#263249; font:13px Inter,"Segoe UI",sans-serif; }
-  .flow-edge { stroke:#7b849a; stroke-width:1.5; fill:none; marker-end:url(#flow-arrow); }
-  .arch-actions { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
-  .flow-svg { display:block; width:100%; min-height:160px; max-height:520px; background:#fbfcff; border:1px solid var(--line); border-radius:10px; }
-  .flow-node { fill:#fff; stroke:#7166d9; stroke-width:1.5; }
-  .flow-label { fill:#263249; font:13px Inter,"Segoe UI",sans-serif; }
-  .flow-edge { stroke:#7b849a; stroke-width:1.5; fill:none; marker-end:url(#flow-arrow); }
-  @media(max-width:800px){ .auth-layout{grid-template-columns:1fr;max-width:560px;margin:18px auto}.auth-visual{min-height:350px;padding:30px}.auth-copy{margin-top:30px}.auth-copy h2{font-size:38px}.auth-art{display:none}.auth-panel{padding:32px}.header-note{display:none} }
-  @media(max-width:480px){ header{padding:11px 15px}.auth-layout{margin:6px auto;border-radius:18px}.auth-visual{min-height:330px;padding:25px}.auth-copy h2{font-size:34px}.auth-panel{padding:25px 20px}.auth-heading h2{font-size:27px}.auth-meta{font-size:10px}main{padding-top:14px} }
-  html[data-theme="dark"] {
-    color-scheme:dark;
-    --bg:#0b1020; --card:#141b2d; --line:#2a3550; --text:#e7ecf6; --mute:#a0aec4;
-    --acc:#8b80f6; --acc-dark:#766be7; --ok:#55c79a; --bad:#ff7587; --warn:#f3bf62;
-    --shadow:0 14px 38px rgba(0,0,0,.24);
-  }
-  html[data-theme="dark"] body { background:radial-gradient(ellipse at 15% 0%,#171b3a 0,transparent 35%),var(--bg); }
-  html[data-theme="dark"] header { background:rgba(14,20,35,.92); border-color:var(--line); }
-  html[data-theme="dark"] label { color:#c8d1e2; }
-  html[data-theme="dark"] input, html[data-theme="dark"] select, html[data-theme="dark"] textarea {
-    background:#101729; color:var(--text); border-color:#36425d;
-  }
-  html[data-theme="dark"] input::placeholder, html[data-theme="dark"] textarea::placeholder { color:#8492aa; }
-  html[data-theme="dark"] button.ghost { background:#1b2438; color:#dce4f2; border-color:#35415d; }
-  html[data-theme="dark"] button.ghost:hover { color:#fff; border-color:#8278eb; background:#252e49; }
-  html[data-theme="dark"] .msg.err { background:#351c2a; color:#ffb1ba; border-color:#623242; }
-  html[data-theme="dark"] .msg.ok { background:#16332e; color:#9de3c5; border-color:#28554a; }
-  html[data-theme="dark"] .msg.warn { background:#382d1a; color:#f2d28f; border-color:#5c4927; }
-  html[data-theme="dark"] pre { background:#0e1526; color:#dce5f4; }
-  html[data-theme="dark"] th, html[data-theme="dark"] td { border-color:var(--line); }
-  html[data-theme="dark"] .pill { background:#29264b; color:#c8c1ff; }
-  html[data-theme="dark"] .proj { background:#151d30; }
-  html[data-theme="dark"] .proj:hover, html[data-theme="dark"] .proj.sel { background:#202943; }
-  html[data-theme="dark"] .nav { background:#141b2d; }
-  html[data-theme="dark"] .nav a { color:#bdc9df; }
-  html[data-theme="dark"] .nav a:hover { color:#ddd9ff; background:#252b49; border-color:#484477; }
-  html[data-theme="dark"] .kan-col { background:#101729; }
-  html[data-theme="dark"] .kan-col h3 { color:#bac6db; }
-  html[data-theme="dark"] .task-card { background:#182237; border-color:#35415b; }
-  html[data-theme="dark"] .skill-chip { color:#d2ccff; background:#24213f; border-color:#49436f; }
-  html[data-theme="dark"] .auth-layout { background:#141b2d; border-color:#2b3650; }
-  html[data-theme="dark"] .auth-panel { background:#141b2d; }
-  html[data-theme="dark"] .auth-panel h2, html[data-theme="dark"] .auth-panel p { color:var(--text); }
-  html[data-theme="dark"] .auth-panel .auth-foot { color:#9aa8bf; border-color:var(--line); }
-  html[data-theme="dark"] .auth-tabs { background:#101729; }
-  html[data-theme="dark"] .auth-tabs button[aria-selected="false"] { color:#c2cbe0; }
-  html[data-theme="dark"] .input-icon, html[data-theme="dark"] .password-toggle { color:#a4b0c6; }
-  html[data-theme="dark"] .caps-lock-hint { color:#f4d37f; }
-  html[data-theme="dark"] .flow-svg { background:#101729; }
-  html[data-theme="dark"] .flow-node { fill:#192238; stroke:#8b80f6; }
-  html[data-theme="dark"] .flow-label { fill:#e7ecf6; }
-  .risk-detail { white-space:pre-line; }
-  .arch-toolbar { align-items:center; margin-bottom:10px; }
-  .toolbar-spacer { flex:1; }
-  .arch-summary { padding:16px; margin:8px 0; border:1px solid var(--line); border-radius:12px; background:linear-gradient(135deg,rgba(101,88,217,.08),rgba(101,88,217,.02)); }
-  .arch-summary h3 { margin:0 0 6px; font-size:14px; }
-  .arch-summary p { margin:0; color:var(--mute); font-size:13px; }
-  .component-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(185px,1fr)); gap:9px; margin-top:13px; }
-  .component-card { padding:11px; border:1px solid var(--line); border-radius:10px; background:var(--card); }
-  .component-card strong { display:block; margin-bottom:4px; font-size:12px; }
-  .component-card span { color:var(--mute); font-size:11px; }
-  .arch-assumptions { margin:12px 0 0; padding-left:19px; color:var(--mute); font-size:12px; }
-  .agent-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; }
-  .agent-status { padding:3px 8px; border-radius:20px; background:#eef0f5; color:#59667c; font-size:11px; font-weight:700; }
-  .agent-status.completed { background:#e4f5ed; color:#176d50; }
-  .agent-status.running { background:#efedff; color:#5144c4; }
-  .agent-status.failed { background:#fff0f1; color:#9d293d; }
-  .agent-fallback { display:inline-block; margin-top:5px; padding:3px 7px; border-radius:12px; background:#fff6df; color:#805209; font-size:10px; font-weight:700; }
-  .agent-error { color:var(--bad) !important; }
-  .flow-wrap { overflow:auto; border:1px solid var(--line); border-radius:12px; background:#fbfcff; }
-  .flow-svg { display:block; max-width:none; background:transparent; }
-  .flow-node { fill:#fff; stroke:#7166d9; stroke-width:1.5; }
-  .flow-label { fill:#263249; font:13px Inter,"Segoe UI",sans-serif; }
-  .flow-edge { stroke:#7b849a; stroke-width:1.5; fill:none; marker-end:url(#flow-arrow); }
-  .empty-state { padding:20px; border:1px dashed var(--line); border-radius:12px; background:rgba(127,137,161,.05); }
-  .empty-state h3 { margin:0 0 6px; font-size:15px; }
-  .empty-state p { margin:0 0 12px; color:var(--mute); font-size:13px; }
-  .empty-action { display:inline-flex; align-items:center; padding:7px 11px; border:1px solid var(--line); border-radius:8px; color:var(--acc-dark); text-decoration:none; font-size:13px; font-weight:650; }
-  .empty-action:hover { border-color:var(--acc); background:rgba(101,88,217,.07); }
-  .arch-requirement { margin:10px 0; color:var(--mute); font-size:13px; }
-  .arch-requirement summary { cursor:pointer; font-weight:650; }
-  .kanban-empty { grid-column:1/-1; margin:0 0 4px; }
-  button:disabled { cursor:not-allowed; }
-  html[data-theme="dark"] .arch-summary { background:linear-gradient(135deg,rgba(139,128,246,.13),rgba(139,128,246,.04)); }
-  html[data-theme="dark"] .component-card { background:#182237; }
-  html[data-theme="dark"] .flow-wrap { background:#101729; }
-  html[data-theme="dark"] .flow-node { fill:#192238; stroke:#8b80f6; }
-  html[data-theme="dark"] .flow-label { fill:#e7ecf6; }
-  html[data-theme="dark"] .agent-status { background:#252e49; color:#dce4f2; }
-  html[data-theme="dark"] .agent-status.completed { background:#16332e; color:#9de3c5; }
-  html[data-theme="dark"] .agent-status.running { background:#29264b; color:#c8c1ff; }
-  html[data-theme="dark"] .agent-status.failed { background:#351c2a; color:#ffb1ba; }
-</style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SprintOps AI — Intelligent Delivery &amp; Sprint Platform</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
-<header>
-  <h1><span class="brand-mark" aria-hidden="true">S</span><span>SprintOps <span class="brand-ai">AI</span></span></h1>
-  <div class="header-note">Plan with clarity. Deliver with confidence.</div>
-  <button class="ghost" id="themeToggle" type="button" aria-label="Switch to light theme" style="margin:0">Light mode</button>
-  <div id="who" class="row hide"><span id="whoText"></span><button class="ghost" id="logoutBtn" style="margin:0">Log out</button></div>
-</header>
-<main>
-  <!-- AUTH -->
-  <section id="authView" class="auth-layout">
-    <div class="auth-visual">
-      <div class="auth-brand"><span class="auth-brand-mark" aria-hidden="true">✦</span><span>SPRINTOPS AI</span></div>
-      <div class="auth-copy">
-        <span class="eyebrow">Your sprint, in sync</span>
-        <h2>Great work starts with a <span>clear plan.</span></h2>
-        <p>Turn feature ideas into a focused sprint, keep the team moving, and see what is ready to ship.</p>
-        <ul class="feature-list">
-          <li><span class="feature-check">✓</span> Break requirements into actionable tasks</li>
-          <li><span class="feature-check">✓</span> Keep delivery status visible to the team</li>
-          <li><span class="feature-check">✓</span> Spot risk before it slows the sprint</li>
-        </ul>
-      </div>
-      <div class="auth-art" aria-hidden="true">
-        <div class="art-head"><span class="art-dot"></span><span class="art-dot"></span><span class="art-dot"></span><span class="art-title">SPRINT OVERVIEW</span></div>
-        <div class="art-row"><div><div class="art-line"></div><div class="art-line short"></div></div><span class="art-tag">On track</span></div>
-        <div class="art-row"><div><div class="art-line" style="width:82%"></div><div class="art-line short" style="width:44%"></div></div><span class="art-tag">In review</span></div>
-      </div>
-    </div>
-    <div class="auth-panel">
-      <div class="auth-heading">
-        <span class="eyebrow" id="authEyebrow">TEAM WORKSPACE</span>
-        <h2 id="authTitle">Welcome back</h2>
-        <p id="authSubtitle">Sign in to pick up where your team left off.</p>
-      </div>
-      <div class="tabs auth-tabs" role="tablist" aria-label="Account access">
-        <button id="tabLogin" type="button" role="tab" aria-controls="loginForm" aria-selected="true">Sign in</button>
-        <button id="tabReg" type="button" role="tab" aria-controls="regForm" aria-selected="false">Create account</button>
-      </div>
-      <form id="loginForm" class="auth-form">
-        <label for="lUser">Username or email</label>
-        <div class="input-wrap"><span class="input-icon" aria-hidden="true">@</span><input id="lUser" autocomplete="username" placeholder="Your username or email" required></div>
-        <label for="lPass">Password</label>
-        <div class="input-wrap"><span class="input-icon" aria-hidden="true">●</span><input id="lPass" class="password-input" type="password" autocomplete="current-password" placeholder="Enter your password" required><button class="password-toggle" type="button" data-password="lPass" aria-label="Show password">Show</button></div>
-        <div id="capsLockHint" class="caps-lock-hint hide" role="status" aria-live="polite">Caps Lock is on.</div>
-        <div class="auth-meta"><span>Secure, role-based access</span><span>24-hour sessions</span></div>
-        <button class="primary-button" type="submit"><span id="loginButtonLabel">Sign in</span><span aria-hidden="true">→</span></button>
-      </form>
-      <form id="regForm" class="auth-form hide">
-        <label for="rName">Full name</label><div class="input-wrap"><span class="input-icon" aria-hidden="true">◉</span><input id="rName" autocomplete="name" placeholder="How should we address you?" required maxlength="120"></div>
-        <label for="rUser">Username <span class="muted">(3–30 letters, numbers, _)</span></label><div class="input-wrap"><span class="input-icon" aria-hidden="true">@</span><input id="rUser" autocomplete="username" placeholder="Choose a username" required minlength="3" maxlength="30" pattern="[A-Za-z0-9_]+"></div>
-        <label for="rEmail">Email</label><div class="input-wrap"><span class="input-icon" aria-hidden="true">✉</span><input id="rEmail" type="email" autocomplete="email" placeholder="you@example.com" required maxlength="254"></div>
-        <div class="inline">
-          <div><label for="rPass">Password</label><div class="input-wrap"><span class="input-icon" aria-hidden="true">●</span><input id="rPass" class="password-input" type="password" autocomplete="new-password" placeholder="8+ characters" required minlength="8" maxlength="128"><button class="password-toggle" type="button" data-password="rPass" aria-label="Show password">Show</button></div></div>
-          <div><label for="rConfirm">Confirm password</label><div class="input-wrap"><span class="input-icon" aria-hidden="true">●</span><input id="rConfirm" class="password-input" type="password" autocomplete="new-password" placeholder="Repeat password" required minlength="8" maxlength="128"><button class="password-toggle" type="button" data-password="rConfirm" aria-label="Show password">Show</button></div></div>
-        </div>
-        <label for="rRole">Team role</label>
-        <select id="rRole"><option value="project_manager">Project Manager</option><option value="developer">Developer</option><option value="qa_tester">QA Tester</option></select>
-        <label for="rExp">Skills <span class="muted">(optional)</span></label><input id="rExp" placeholder="e.g. Python, FastAPI, SQL" maxlength="200">
-        <button class="primary-button" type="submit"><span id="registerButtonLabel">Create your account</span><span aria-hidden="true">→</span></button>
-        <p class="auth-help">Password must be at least 8 characters and include a letter and a number.</p>
-      </form>
-      <div id="authMsg" aria-live="polite" role="status"></div>
-      <p class="auth-foot">SprintOps AI <span aria-hidden="true">·</span> Your team’s delivery workspace</p>
-    </div>
-  </section>
 
-  <!-- APP -->
-  <section id="appView" class="hide">
-    <div id="appMsg" aria-live="polite"></div>
-    <nav class="nav" aria-label="Dashboard modules">
-      <a href="#workspaceCard">AI Workspace</a><a href="#kanbanCard">Kanban</a>
-      <a href="#matchingCard">Skill Matching</a><a href="#riskCard">Risk Radar</a>
-      <a href="#agentsCard">Agents</a><a id="releaseNav" href="#releaseCard">Release Notes</a>
-      <a id="profileNav" href="#profileCard">My Skills</a><a id="adminNav" href="#adminCard">User Roles</a>
+<!-- =========================================================================
+     AUTHENTICATION VIEW
+     ========================================================================= -->
+<section id="authView" class="auth-shell">
+  <div class="auth-backdrop" aria-hidden="true"></div>
+  <button class="btn-ghost btn-sm auth-theme-btn theme-toggle-btn" type="button" aria-label="Toggle theme">Light</button>
+  <div class="auth-card">
+    <div class="auth-brand">
+      <div class="auth-logo">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span>SprintOps AI</span>
+      </div>
+      <span class="badge badge-accent mono">qwen2.5:0.5b</span>
+    </div>
+
+    <div class="auth-box-head">
+      <h1 id="authTitle">Sign in</h1>
+      <p id="authSubtitle">Access your SprintOps AI workspace.</p>
+    </div>
+
+    <div class="auth-switch" role="tablist" aria-label="Account access">
+      <button id="tabLogin" type="button" role="tab" aria-controls="loginForm" aria-selected="true">Sign in</button>
+      <button id="tabReg" type="button" role="tab" aria-controls="regForm" aria-selected="false">Create account</button>
+    </div>
+
+    <form id="loginForm">
+      <div class="field">
+        <label for="lUser">Username or email</label>
+        <input id="lUser" autocomplete="username" placeholder="username or email" required>
+      </div>
+      <div class="field">
+        <label for="lPass">Password</label>
+        <div class="pw-wrap">
+          <input id="lPass" type="password" autocomplete="current-password" placeholder="••••••••" required>
+          <button class="pw-toggle password-toggle" type="button" data-password="lPass">Show</button>
+        </div>
+      </div>
+      <button class="btn-primary auth-submit" type="submit"><span id="loginButtonLabel">Sign in</span></button>
+    </form>
+
+    <form id="regForm" class="hide">
+      <div class="form-grid-2">
+        <div class="field">
+          <label for="rName">Full name</label>
+          <input id="rName" autocomplete="name" placeholder="Alex Morgan" required maxlength="120">
+        </div>
+        <div class="field">
+          <label for="rUser">Username</label>
+          <input id="rUser" autocomplete="username" placeholder="alex_dev" required minlength="3" maxlength="30" pattern="[A-Za-z0-9_]+">
+        </div>
+      </div>
+      <div class="field">
+        <label for="rEmail">Work email</label>
+        <input id="rEmail" type="email" autocomplete="email" placeholder="alex@company.com" required maxlength="254">
+      </div>
+      <div class="form-grid-2">
+        <div class="field">
+          <label for="rPass">Password</label>
+          <div class="pw-wrap">
+            <input id="rPass" type="password" autocomplete="new-password" placeholder="8+ chars, letter &amp; digit" required minlength="8" maxlength="128">
+            <button class="pw-toggle password-toggle" type="button" data-password="rPass">Show</button>
+          </div>
+        </div>
+        <div class="field">
+          <label for="rConfirm">Confirm password</label>
+          <div class="pw-wrap">
+            <input id="rConfirm" type="password" autocomplete="new-password" placeholder="Repeat password" required minlength="8" maxlength="128">
+            <button class="pw-toggle password-toggle" type="button" data-password="rConfirm">Show</button>
+          </div>
+        </div>
+      </div>
+      <div class="form-grid-2">
+        <div class="field">
+          <label for="rRole">Role</label>
+          <select id="rRole">
+            <option value="project_manager">Project Manager</option>
+            <option value="developer">Software Engineer</option>
+            <option value="qa_tester">QA Tester</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="rExp">Skills <span class="muted">(optional)</span></label>
+          <input id="rExp" placeholder="Python, SQL, React" maxlength="200">
+        </div>
+      </div>
+      <button class="btn-primary auth-submit" type="submit"><span id="registerButtonLabel">Create account</span></button>
+    </form>
+
+    <div id="authMsg" aria-live="polite" role="status"></div>
+  </div>
+</section>
+
+<!-- =========================================================================
+     MAIN SAAS APPLICATION SHELL
+     ========================================================================= -->
+<div id="appView" class="app-shell hide">
+  <div id="sidebarOverlay" class="sidebar-overlay"></div>
+
+  <aside id="sidebar" class="sidebar" aria-label="Main navigation">
+    <div class="sidebar-brand">
+      <div class="brand-left">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <div class="brand-text">
+          <strong>SprintOps AI</strong>
+          <span class="mono" id="sidebarModelBadge">qwen2.5:0.5b</span>
+        </div>
+      </div>
+      <button id="collapseSidebarBtn" class="btn-subtle btn-icon" type="button" title="Toggle sidebar" aria-label="Toggle sidebar">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+    </div>
+
+    <nav class="sidebar-nav">
+      <div class="nav-section">
+        <div class="nav-section-title">Workspace</div>
+        <button class="nav-item active" data-view="overview" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          <span class="nav-label">Overview</span>
+        </button>
+        <button class="nav-item" data-view="projects" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 012-2h5l2 2h7a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
+          <span class="nav-label">Projects</span>
+        </button>
+        <button class="nav-item" data-view="tasks" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 01-2 2H5a2 2 0 01-2-2V5a2 2 0 012-2h11"/></svg>
+          <span class="nav-label">My Tasks</span>
+        </button>
+      </div>
+
+      <div class="nav-section">
+        <div class="nav-section-title">Planning &amp; AI</div>
+        <button class="nav-item mgr-only" data-view="ai-workspace" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2L15 8.5L22 9.3L17 14L18.2 21L12 17.7L5.8 21L7 14L2 9.3L9 8.5z"/></svg>
+          <span class="nav-label">AI Workspace</span>
+        </button>
+        <button class="nav-item" data-view="architecture" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="6" rx="1"/><rect x="3" y="15" width="7" height="6" rx="1"/><rect x="14" y="15" width="7" height="6" rx="1"/><path d="M12 9v3M6.5 12h11M6.5 12v3M17.5 12v3"/></svg>
+          <span class="nav-label">Architecture</span>
+        </button>
+        <button class="nav-item" data-view="allocation" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg>
+          <span class="nav-label">Task Breakdown</span>
+          <span id="navUnassignedBadge" class="nav-badge hide">0</span>
+        </button>
+        <button class="nav-item" data-view="matching" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="7" r="4"/><path d="M3 21v-2a4 4 0 014-4h4a4 4 0 014 4v2"/><path d="M16 11l2 2 4-4"/></svg>
+          <span class="nav-label">Skill Matching</span>
+        </button>
+      </div>
+
+      <div class="nav-section">
+        <div class="nav-section-title">Execution</div>
+        <button class="nav-item" data-view="kanban" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="5" height="16" rx="1"/><rect x="10" y="4" width="5" height="11" rx="1"/><rect x="17" y="4" width="4" height="14" rx="1"/></svg>
+          <span class="nav-label">Kanban Board</span>
+        </button>
+        <button class="nav-item" data-view="risk" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <span class="nav-label">Risk Radar</span>
+          <span id="navRiskBadge" class="nav-badge danger hide">0</span>
+        </button>
+      </div>
+
+      <div class="nav-section">
+        <div class="nav-section-title">System</div>
+        <button class="nav-item" data-view="agents" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+          <span class="nav-label">AI Agents</span>
+        </button>
+        <button class="nav-item mgr-only" data-view="release" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span class="nav-label">Release Notes</span>
+        </button>
+        <button class="nav-item skill-only" data-view="skills" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+          <span class="nav-label">My Skills</span>
+        </button>
+        <button class="nav-item" data-view="settings" type="button">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 01-2.83 2.83l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-4 0v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 010-4h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 012.83-2.83l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 014 0v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 010 4h-.09a1.65 1.65 0 00-1.51 1z"/></svg>
+          <span class="nav-label">Settings</span>
+        </button>
+      </div>
     </nav>
-    <div class="grid">
-      <div>
-        <div class="card" id="newProjCard">
-          <h2>New project</h2>
-          <form id="projForm">
-            <label>Name</label><input id="pName" required>
-            <label>Description</label><input id="pDesc">
-            <button type="submit">Create project</button>
-          </form>
+
+    <div class="sidebar-footer">
+      <div class="avatar" id="userAvatar">SP</div>
+      <div class="user-meta">
+        <strong id="whoName">User</strong>
+        <span id="whoRole">Role</span>
+      </div>
+      <button id="logoutBtn" class="btn-subtle btn-icon" type="button" title="Sign out" aria-label="Sign out">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+      </button>
+    </div>
+  </aside>
+
+  <div class="main-col">
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="mobileMenuBtn" class="btn-ghost btn-icon mobile-menu-btn" type="button" aria-label="Open navigation">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+        </button>
+        <h1 id="viewTitle" class="page-heading">Overview</h1>
+      </div>
+      <div class="topbar-right">
+        <select id="projectSelect" class="project-select" aria-label="Active project"></select>
+        <div class="search-input-wrap">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+          <input id="globalSearch" type="search" placeholder="Filter tasks or projects...">
         </div>
-        <div class="card"><h2>Projects</h2><div id="projList"></div></div>
-        <div class="card hide" id="teamCard"><h2>Project team</h2>
-          <p class="muted">Add registered developers and QA testers to this project.</p>
-          <form id="memberForm"><label>Registered username</label><input id="memberUsername" required minlength="3" maxlength="30">
-            <button type="submit">Add project member</button></form><div id="memberMsg"></div><div id="memberBox"></div>
+        <button id="notifBtn" class="btn-ghost btn-icon notif-btn" type="button" title="Alerts &amp; unassigned tasks" aria-label="Notifications">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
+          <span id="notifDot" class="notif-dot hide"></span>
+        </button>
+        <button id="themeToggle" class="btn-ghost btn-sm theme-toggle-btn" type="button">Light</button>
+      </div>
+    </header>
+
+    <main class="workspace-content">
+      <div id="appMsg" aria-live="polite"></div>
+
+      <!-- 1. OVERVIEW DASHBOARD -->
+      <section id="view-overview" class="view stack">
+        <div id="kpiGrid" class="kpi-grid"></div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div><h2 class="card-title">Project &amp; Sprint Progress</h2><p class="card-subtitle" id="ovProjectSub">Select a project to inspect sprint delivery.</p></div>
+              <button class="btn-ghost btn-sm" type="button" data-goto="kanban">Open Kanban</button>
+            </div>
+            <div id="ovProjectBody"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <div><h2 class="card-title">Risk &amp; Bottleneck Overview</h2><p class="card-subtitle">Real-time sprint risk telemetry and open alerts.</p></div>
+              <button class="btn-ghost btn-sm" type="button" data-goto="risk">Risk Radar</button>
+            </div>
+            <div id="ovRiskBody"></div>
+          </div>
         </div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header">
+              <div><h2 class="card-title">AI Task Allocation Distribution</h2><p class="card-subtitle">Workload-balanced developer distribution.</p></div>
+              <button class="btn-ghost btn-sm" type="button" data-goto="allocation">Manage Assignments</button>
+            </div>
+            <div id="ovAllocBody"></div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <div><h2 class="card-title">Recent Activities</h2><p class="card-subtitle">Live audit trail from SQLite records.</p></div>
+            </div>
+            <div id="ovActivityBody" class="activity-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. PROJECTS & TEAM -->
+      <section id="view-projects" class="view stack hide">
+        <div class="grid-sidebar-split">
+          <div class="stack">
+            <div class="card mgr-only" id="newProjCard">
+              <div class="card-header"><h2 class="card-title">Create New Project</h2></div>
+              <form id="projForm">
+                <div class="field"><label for="pName">Project name</label><input id="pName" required placeholder="e.g. Checkout Platform"></div>
+                <div class="field"><label for="pDesc">Description</label><textarea id="pDesc" style="min-height:74px" placeholder="Brief goal and delivery scope..."></textarea></div>
+                <button class="btn-primary" type="submit">Create Project</button>
+              </form>
+            </div>
+            <div class="card mgr-only" id="teamCard">
+              <div class="card-header"><div><h2 class="card-title">Project Team</h2><p class="card-subtitle">Add registered engineers and QA testers.</p></div></div>
+              <form id="memberForm" class="row" style="margin-bottom:10px">
+                <input id="memberUsername" required minlength="3" maxlength="30" placeholder="Username (e.g. dev_sara)" style="flex:1;min-width:160px">
+                <button class="btn-primary" type="submit">Add Member</button>
+              </form>
+              <div id="memberMsg"></div>
+              <div id="memberBox" class="stack" style="gap:6px;margin-top:10px"></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header">
+              <div><h2 class="card-title">All Workspace Projects</h2><p class="card-subtitle">Click a project card to switch active context.</p></div>
+            </div>
+            <div id="projList" class="grid-2"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. MY TASKS -->
+      <section id="view-tasks" class="view stack hide">
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title" id="myTasksHeading">Tasks</h2><p class="card-subtitle" id="myTasksSub">Track status, acceptance criteria, and assignment explanations.</p></div>
+            <button class="btn-ghost btn-sm" type="button" data-goto="kanban">Kanban View</button>
+          </div>
+          <div id="myTasksBody"></div>
+        </div>
+      </section>
+
+      <!-- 4. AI WORKSPACE -->
+      <section id="view-ai-workspace" class="view stack hide">
         <div class="card" id="genCard">
-          <h2>AI Workspace (FR1)</h2>
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Multi-Agent Feature Intake &amp; Orchestration</h2>
+              <p class="card-subtitle">Submit product requirements or upload DOC, DOCX, or PDF specs to draft architecture and launch sprint planning.</p>
+            </div>
+            <button class="btn-ghost btn-sm" type="button" id="loadExampleBtn">Load Online Store Example</button>
+          </div>
           <form id="genForm">
-            <label>Feature description</label>
-            <textarea id="gText" placeholder="Describe who uses the system, the main steps, important rules, and what should happen when something fails."></textarea>
-            <button class="ghost" type="button" id="loadExampleBtn">Load online store example</button>
-            <label>Or upload DOC / DOCX / PDF (max 10 MB)</label>
-            <input id="gFile" type="file" accept=".doc,.docx,.pdf">
-            <button type="submit">Generate architecture draft</button>
+            <div class="field">
+              <label for="gText">Feature specification</label>
+              <textarea id="gText" style="min-height:140px" placeholder="Describe target users, core workflows, business rules, data integrity requirements, and failure states..."></textarea>
+            </div>
+            <div class="field">
+              <label>Specification document (DOC, DOCX, or text-based PDF · max 10 MB)</label>
+              <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Upload specification file">
+                <input id="gFile" type="file" accept=".doc,.docx,.pdf">
+                <div style="font-weight:500">Drop a DOC, DOCX, or PDF file here, or click to browse</div>
+                <div class="muted" style="margin-top:4px">Extracted text is merged with the description above.</div>
+                <div id="filePreview" class="hide"></div>
+              </div>
+            </div>
+            <div class="row-between" style="margin-top:14px">
+              <span class="muted">Step 1 runs Agent 1 (Architecture). Approving the draft launches Agents 2–4 &amp; automatic task allocation.</span>
+              <button class="btn-primary btn-lg" id="launchAiBtn" type="submit">Launch Multi-Agent Orchestration</button>
+            </div>
           </form>
-          <p class="muted">Agent 1 drafts the solution for manager review. Approval starts the sprint backlog, skill matching, and risk stages.</p>
           <div id="genMsg"></div>
         </div>
-        <div class="card"><h2>Database proof</h2><div id="dbBox" style="font-size:13px"></div><button class="ghost" id="dbBtn">Refresh counts</button></div>
-      </div>
-      <div>
-        <div class="card" id="workspaceCard"><h2>Architecture</h2>
-          <div class="row arch-toolbar">
-            <button class="ghost" data-tab="overview">Overview</button><button class="ghost" data-tab="ddl">Data model</button>
-            <button class="ghost" data-tab="erd">ERD</button><button class="ghost" data-tab="eps">API</button><button class="ghost" data-tab="mer">Flowchart</button>
-            <span class="toolbar-spacer"></span><button class="ghost" id="dlPdfBtn">Download SRS PDF</button>
-            <button class="ghost" id="dlMdBtn">Markdown</button>
+
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title">Orchestration Pipeline</h2><p class="card-subtitle">Live execution state persisted per specification run.</p></div>
+            <button class="btn-ghost btn-sm" type="button" data-goto="architecture">Inspect Architecture</button>
+          </div>
+          <div id="aiPipelineBox" class="agent-pipeline"></div>
+        </div>
+
+        <div id="aiResultSummary" class="card hide"></div>
+      </section>
+
+      <!-- 5. ARCHITECTURE VIEWER -->
+      <section id="view-architecture" class="view stack hide">
+        <div class="card">
+          <div class="card-header">
+            <div class="tab-bar" role="tablist">
+              <button class="tab-btn active" type="button" data-tab="overview">Overview</button>
+              <button class="tab-btn" type="button" data-tab="ddl">Database Schema</button>
+              <button class="tab-btn" type="button" data-tab="eps">API Endpoints</button>
+              <button class="tab-btn" type="button" data-tab="mer">System Flowchart</button>
+            </div>
+            <div class="row">
+              <button class="btn-ghost btn-sm" type="button" id="dlPdfBtn">Download SRS PDF</button>
+              <button class="btn-ghost btn-sm" type="button" id="dlMdBtn">Markdown</button>
+            </div>
           </div>
           <div id="srsMsg" aria-live="polite"></div>
           <div id="archStatus" class="msg hide" aria-live="polite"></div>
-          <details id="archRequirement" class="arch-requirement hide"><summary>Show the original feature requirement</summary><pre id="archRequirementText"></pre></details>
-          <div id="archBox"></div>
-          <div id="archDiagram"></div>
-          <div id="archReview" class="hide">
-            <p class="msg warn">Review and edit this architecture before approving it to generate the sprint tasks.</p>
-            <label>SQL schema</label><textarea id="editDdl"></textarea>
-            <label>ER diagram source</label><textarea id="editErd"></textarea>
-            <label>Endpoint descriptions (JSON)</label><textarea id="editEndpoints"></textarea>
-            <label>Mermaid flowchart source</label><textarea id="editMermaid"></textarea>
-            <div class="arch-actions"><button class="ghost" type="button" id="saveArchBtn">Save architecture edits</button>
-              <button type="button" id="approveArchBtn">Approve architecture and generate sprint</button></div>
+          <details id="archRequirement" class="hide" style="margin:10px 0">
+            <summary class="muted" style="cursor:pointer;font-weight:500">Show original feature requirement</summary>
+            <pre id="archRequirementText" class="code-block" style="margin-top:8px"></pre>
+          </details>
+          <div id="archBox" style="margin-top:12px"></div>
+          <div id="archDiagram" style="margin-top:12px"></div>
+
+          <div id="archReview" class="hide" style="margin-top:18px;padding-top:16px;border-top:1px solid var(--border)">
+            <div class="msg warn" style="margin-top:0;margin-bottom:14px">
+              <strong>Manager Review Gate:</strong> Inspect or edit the generated SQL, endpoints, and Mermaid flowchart below, then approve to run Task Breakdown, Skill Matching, Auto-Assignment, and Risk Radar.
+            </div>
+            <div class="field"><label for="editDdl">SQL Schema (SQLite DDL)</label><textarea id="editDdl" class="mono"></textarea></div>
+            <div class="field"><label for="editEndpoints">API Endpoints (JSON)</label><textarea id="editEndpoints" class="mono"></textarea></div>
+            <div class="field"><label for="editMermaid">Mermaid Flowchart Source</label><textarea id="editMermaid" class="mono"></textarea></div>
+            <div class="row">
+              <button class="btn-ghost" type="button" id="saveArchBtn">Save Architecture Edits</button>
+              <button class="btn-primary" type="button" id="approveArchBtn">Approve Architecture &amp; Generate Sprint</button>
+            </div>
             <div id="archReviewMsg"></div>
           </div>
         </div>
-        <div class="card" id="kanbanCard"><h2>Task Breakdown and Kanban (FR2 / FR6)</h2>
-          <p class="muted">The sizing agent splits requirements into Backend, Frontend, and QA tasks with Fibonacci estimates (1, 2, 3, 5, 8, 13). Thirteen-point items should be reviewed for further splitting. Drag cards between columns to update status.</p>
-          <div id="boardBox" class="kanban"></div><div id="taskMsg"></div><details><summary>Task list</summary><div id="taskBox"></div></details>
+      </section>
+
+      <!-- 6. TASK BREAKDOWN & AUTOMATIC ALLOCATION -->
+      <section id="view-allocation" class="view stack hide">
+        <div id="allocSummaryCard" class="card">
+          <div class="card-header">
+            <div>
+              <h2 class="card-title">Automatic Task Allocation &amp; Breakdown</h2>
+              <p class="card-subtitle">AI assigns tasks to eligible developers by skill compatibility and current workload. Manager overrides are always preserved.</p>
+            </div>
+            <button id="reRunAutoAssignBtn" class="btn-primary btn-sm mgr-only" type="button">Run AI Auto-Allocation</button>
+          </div>
+          <div id="allocSummaryBody"></div>
         </div>
-        <div class="card" id="matchingCard"><h2>Developer Skill Matching (FR3)</h2>
-          <label for="matchTask">Task</label><select id="matchTask" disabled></select>
-          <p id="matchHint" class="muted">Select a project and create sprint tasks to rank developers.</p>
-          <button id="matchBtn" disabled>Rank available developers</button>
+
+        <div class="card">
+          <div class="card-header">
+            <div class="row">
+              <div class="tab-bar" id="allocRoleTabs">
+                <button class="tab-btn active" type="button" data-role-filter="ALL">All</button>
+                <button class="tab-btn" type="button" data-role-filter="Frontend">Frontend</button>
+                <button class="tab-btn" type="button" data-role-filter="Backend">Backend</button>
+                <button class="tab-btn" type="button" data-role-filter="QA">QA</button>
+              </div>
+              <select id="allocTypeFilter" style="width:auto;min-height:34px;height:34px;font-size:12.5px">
+                <option value="ALL">All Assignment Types</option>
+                <option value="ai_assigned">AI Assigned</option>
+                <option value="manually_assigned">Manually Assigned</option>
+                <option value="unassigned">Unassigned</option>
+              </select>
+            </div>
+          </div>
+          <div id="taskBox"></div>
+        </div>
+      </section>
+
+      <!-- 7. SKILL-GRAPH MATCHING -->
+      <section id="view-matching" class="view stack hide">
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title">Skill-Graph Developer Matching</h2><p class="card-subtitle">Compare required task skills against verified team profiles and current sprint workload.</p></div>
+          </div>
+          <div class="row" style="margin-bottom:14px">
+            <select id="matchTask" disabled style="flex:1;min-width:240px"></select>
+            <button id="matchBtn" class="btn-primary" type="button" disabled>Rank Available Developers</button>
+          </div>
+          <p id="matchHint" class="muted" style="margin:0 0 10px">Select a project and generate sprint tasks to evaluate candidates.</p>
           <div id="matchBox"></div>
         </div>
-        <div class="card" id="riskCard"><h2>Predictive Risk Radar (FR4 / FR5)</h2>
-          <p class="muted">Track review delays by recording pull requests against in-progress tasks. Sprint risk updates from saved project data.</p>
-          <div class="risk-score" id="riskScore">—</div><div id="riskFactors" class="muted">Generate a sprint to calculate baseline risk.</div>
-          <div id="riskRecommendation" class="msg hide" aria-live="polite"></div>
-          <button class="ghost" id="assessRiskBtn">Recalculate risk from current sprint data</button>
-          <div class="card" style="padding:10px;margin-top:12px">
-            <h2>Record a pull request</h2><form id="prForm">
-              <label>In-progress task</label><select id="prTask"></select>
-              <label>PR title</label><input id="prTitle" required minlength="3" maxlength="200">
-              <button id="prSubmitBtn" type="submit" disabled>Save PR record</button>
-            </form><div id="prMsg"></div>
+      </section>
+
+      <!-- 8. KANBAN BOARD -->
+      <section id="view-kanban" class="view stack hide">
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title">Interactive Sprint Kanban</h2><p class="card-subtitle">Drag cards across To Do, In Progress, In Review, and Done. All transitions validate and persist to SQLite.</p></div>
+            <div class="row">
+              <select id="kanbanRoleFilter" style="width:auto;min-height:32px;height:32px;font-size:12.5px">
+                <option value="ALL">All Categories</option>
+                <option value="Frontend">Frontend</option>
+                <option value="Backend">Backend</option>
+                <option value="QA">QA</option>
+              </select>
+              <button class="btn-ghost btn-sm" type="button" data-goto="allocation">Assignments</button>
+            </div>
           </div>
-          <button class="ghost" id="stallBtn" style="margin:0 0 10px">Add demo PR stalled for 72 hours</button>
-          <div id="prBox"></div><div id="alertBox"></div><div id="remMsg"></div>
+          <div id="taskMsg"></div>
+          <div id="boardBox" class="kanban-board" style="margin-top:12px"></div>
         </div>
-        <div class="card" id="agentsCard"><h2>Four-stage AI workflow</h2>
-          <p class="muted">Architecture draft → manager review → sprint backlog → skill matching → risk assessment. Each stage records its result; deterministic fallback is labeled when a model is unavailable.</p>
-          <div id="agentBox" class="muted">No agent run yet. Generate an architecture draft to start.</div>
+      </section>
+
+      <!-- 9. PREDICTIVE RISK RADAR -->
+      <section id="view-risk" class="view stack hide">
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title">Predictive Risk Radar</h2><p class="card-subtitle">Monitors stalled pull requests (&gt;48h), pending reviews, and remaining sprint velocity.</p></div>
+            <div class="row">
+              <button id="assessRiskBtn" class="btn-ghost btn-sm" type="button">Recalculate Risk</button>
+              <button id="stallBtn" class="btn-warning btn-sm mgr-only" type="button">Simulate 72h Stalled PR</button>
+            </div>
+          </div>
+          <div id="riskHeroBody"></div>
+          <div id="remMsg"></div>
         </div>
-        <div class="card" id="releaseCard"><h2>Release Notes (FR9)</h2>
-          <p class="muted">Generated only from tasks currently marked Done.</p>
-          <button class="ghost" id="releaseBtn">Generate Markdown preview</button>
-          <button class="ghost" id="releaseDownloadBtn">Download Markdown</button>
-          <pre id="releaseBox">Complete a sprint task, then generate release notes.</pre><div id="releaseMsg"></div>
+
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header"><h2 class="card-title">Open Risk Alerts &amp; Bottlenecks</h2></div>
+            <div id="alertBox" class="stack" style="gap:10px"></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><h2 class="card-title">Pull Requests &amp; Review Telemetry</h2></div>
+            <form id="prForm" class="row" style="margin-bottom:12px">
+              <select id="prTask" style="flex:1;min-width:160px"></select>
+              <input id="prTitle" required minlength="3" maxlength="200" placeholder="PR title" style="flex:1;min-width:160px">
+              <button id="prSubmitBtn" class="btn-primary btn-sm" type="submit" disabled>Record PR</button>
+            </form>
+            <div id="prMsg"></div>
+            <div id="prBox" class="stack" style="gap:8px;margin-top:10px"></div>
+          </div>
         </div>
-        <div class="card" id="profileCard"><h2>Developer Profile and Skills (FR3)</h2>
-          <form id="profileForm">
-            <label>Full name</label><input id="profileName" required>
-            <div class="inline"><div><label>Years of experience</label><input id="profileYears" type="number" min="0" max="60" value="0"></div>
-            <div><label>Availability</label><select id="profileAvailability"><option>available</option><option>busy</option><option>unavailable</option></select></div></div>
-            <label>Skills, comma separated</label><input id="profileSkills" placeholder="Python, FastAPI, SQL">
-            <label>Public GitHub username</label>
-            <div class="inline"><input id="githubUsername" maxlength="39" placeholder="e.g. syedasif031">
-              <button type="button" class="ghost" id="syncGithubSkillsBtn">Import GitHub skills</button></div>
-            <div id="githubSyncMsg"></div>
-            <button type="submit">Save my skill profile</button>
-          </form><div id="profileMsg"></div><div id="developerList"></div>
+      </section>
+
+      <!-- 10. LIVE AI AGENTS -->
+      <section id="view-agents" class="view stack hide">
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title">Local Model Health &amp; Runtime</h2><p class="card-subtitle">Unified single-model configuration optimized for low-memory environments.</p></div>
+            <button id="refreshHealthBtn" class="btn-ghost btn-sm" type="button">Probe Ollama Endpoint</button>
+          </div>
+          <div id="healthBox"></div>
         </div>
-        <div class="card hide" id="adminCard"><h2>User and Role Management</h2><p class="muted">Administrator-only role assignment.</p><div id="userBox"></div>
+        <div class="card">
+          <div class="card-header"><div><h2 class="card-title">Four-Stage Agent Execution Log</h2><p class="card-subtitle">Latest persisted status, progress, and fallback state for the active project.</p></div></div>
+          <div id="agentBox" class="agent-pipeline"></div>
         </div>
-      </div>
+      </section>
+
+      <!-- 11. RELEASE NOTES -->
+      <section id="view-release" class="view stack hide">
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title">Sprint Release Notes</h2><p class="card-subtitle">Generated strictly from persisted tasks currently marked Done.</p></div>
+            <div class="row">
+              <button id="releaseBtn" class="btn-primary btn-sm" type="button">Generate Preview</button>
+              <button id="copyReleaseBtn" class="btn-ghost btn-sm" type="button">Copy Markdown</button>
+              <button id="releaseDownloadBtn" class="btn-ghost btn-sm" type="button">Download .md</button>
+            </div>
+          </div>
+          <div id="releaseMsg"></div>
+          <pre id="releaseBox" class="code-block" style="margin-top:12px">Complete at least one sprint task in Kanban (Done), then click Generate Preview.</pre>
+        </div>
+      </section>
+
+      <!-- 12. MY SKILLS -->
+      <section id="view-skills" class="view stack hide">
+        <div class="grid-2">
+          <div class="card">
+            <div class="card-header"><div><h2 class="card-title">My Skill Profile</h2><p class="card-subtitle">Used by Agent 3 for skill-graph matching and workload-aware auto-allocation.</p></div></div>
+            <form id="profileForm">
+              <div class="field"><label for="profileName">Full name</label><input id="profileName" required></div>
+              <div class="form-grid-2">
+                <div class="field"><label for="profileYears">Years of experience</label><input id="profileYears" type="number" min="0" max="60" value="0"></div>
+                <div class="field"><label for="profileAvailability">Availability</label><select id="profileAvailability"><option value="available">available</option><option value="busy">busy</option><option value="unavailable">unavailable</option></select></div>
+              </div>
+              <div class="field"><label for="profileSkills">Skills (comma separated)</label><input id="profileSkills" placeholder="Python, FastAPI, SQL, Pytest"></div>
+              <button class="btn-primary" type="submit">Save Skill Profile</button>
+            </form>
+            <div id="profileMsg"></div>
+          </div>
+          <div class="card">
+            <div class="card-header"><div><h2 class="card-title">Team Skills &amp; Capacity Directory</h2><p class="card-subtitle">Registered engineers &amp; QA testers with active sprint workload.</p></div></div>
+            <div id="developerList" class="stack" style="gap:10px"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 13. SETTINGS & ADMIN -->
+      <section id="view-settings" class="view stack hide">
+        <div id="adminCard" class="card hide">
+          <div class="card-header"><div><h2 class="card-title">User &amp; Role Administration</h2><p class="card-subtitle">Manage registered workspace accounts and RBAC roles.</p></div></div>
+          <div id="adminMsg"></div>
+          <div id="userBox"></div>
+        </div>
+        <div class="card">
+          <div class="card-header">
+            <div><h2 class="card-title">Database &amp; System Status</h2><p class="card-subtitle">Live SQLite WAL row counts across workflow tables.</p></div>
+            <button id="dbBtn" class="btn-ghost btn-sm" type="button">Refresh Counts</button>
+          </div>
+          <div id="dbBox" class="grid-3" style="gap:10px"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- =========================================================================
+     MODAL & TOAST CONTAINERS
+     ========================================================================= -->
+<div id="modalBackdrop" class="modal-backdrop hide" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="modalTitle">Modal</h3>
+      <button id="modalCloseBtn" class="btn-subtle btn-icon" type="button" aria-label="Close">✕</button>
     </div>
-  </section>
-</main>
+    <div id="modalBody" class="modal-body"></div>
+    <div id="modalFooter" class="modal-footer"></div>
+  </div>
+</div>
 
-<script>
-// When served by server.py the API is on the same origin. If the page was opened some other
-// way (double-click, Live Server), talk to the backend on port 8000 directly.
-const API = ['127.0.0.1', 'localhost'].includes(location.hostname) && location.port === '8000' ? '' : 'http://127.0.0.1:8000';
-let token = sessionStorage.getItem('token');
-let user = null, project = null, lastArch = null, lastArchSpec = '', lastSrs = null, lastArchId = null, lastArchStatus = null, tab = 'overview';
-let loadedTasks = [], lastReleaseId = null, agentTimer = null;
-const $ = id => document.getElementById(id);
-function setTheme(theme) {
-  const next = theme === 'light' ? 'light' : 'dark';
-  document.documentElement.dataset.theme = next;
-  $('themeToggle').textContent = next === 'dark' ? 'Light mode' : 'Dark mode';
-  $('themeToggle').setAttribute('aria-label', 'Switch to ' + (next === 'dark' ? 'light' : 'dark') + ' theme');
-  try { localStorage.setItem('sprintops-theme', next); } catch (e) {}
-}
-try { document.documentElement.dataset.theme = localStorage.getItem('sprintops-theme') === 'light' ? 'light' : 'dark'; } catch (e) {}
-setTheme(document.documentElement.dataset.theme);
-$('themeToggle').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
+<div id="toastStack" class="toast-stack" aria-live="polite"></div>
 
-function el(tag, attrs = {}, ...kids) {
-  const e = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs)) { if (k === 'onclick') e.onclick = v; else e.setAttribute(k, v); }
-  for (const kid of kids) e.append(kid instanceof Node ? kid : document.createTextNode(String(kid ?? '')));
-  return e;
-}
-function say(box, text, cls) { $(box).replaceChildren(el('div', { class: 'msg ' + cls }, text)); }
-
-async function api(path, opts = {}) {
-  const sendAuth = opts.auth !== false;
-  delete opts.auth;
-  opts.headers = { ...(opts.headers || {}), ...(sendAuth && token ? { Authorization: 'Bearer ' + token } : {}) };
-  let r;
-  try { r = await fetch(API + path, opts); }
-  catch (e) { throw new Error('Cannot reach the backend at http://127.0.0.1:8000. Open the SprintOPSAI folder, run python server.py (or start.bat), wait for the server, then refresh this page.'); }
-  let data = null; try { data = await r.json(); } catch (e) {}
-  if (!r.ok) {
-    if (r.status === 401 && token && sendAuth) doLogout();
-    const detail = data && data.detail;
-    const message = Array.isArray(detail)
-      ? detail.map(item => typeof item === 'string' ? item : (item.msg || JSON.stringify(item))).join('; ')
-      : (typeof detail === 'string' ? detail : (detail ? JSON.stringify(detail) : 'Request failed (' + r.status + ')'));
-    throw new Error(message);
-  }
-  return data;
-}
-
-/* ---------- auth ---------- */
-function showAuth(which) {
-  const registering = which === 'reg';
-  $('loginForm').classList.toggle('hide', registering); $('regForm').classList.toggle('hide', !registering);
-  $('tabLogin').setAttribute('aria-selected', String(!registering)); $('tabReg').setAttribute('aria-selected', String(registering));
-  $('authTitle').textContent = registering ? 'Create your account' : 'Welcome back';
-  $('authSubtitle').textContent = registering ? 'Set up your team profile to get started.' : 'Sign in to pick up where your team left off.';
-  $('authEyebrow').textContent = registering ? 'JOIN YOUR TEAM' : 'TEAM WORKSPACE';
-  $('authMsg').replaceChildren();
-}
-function setAuthBusy(formId, busy, labelId, idleLabel, busyLabel) {
-  const form = $(formId), button = form.querySelector('button[type="submit"]');
-  button.disabled = busy; form.setAttribute('aria-busy', String(busy)); $(labelId).textContent = busy ? busyLabel : idleLabel;
-}
-$('tabLogin').onclick = () => showAuth('login'); $('tabReg').onclick = () => showAuth('reg');
-$('authView').querySelectorAll('[data-password]').forEach(button => {
-  button.onclick = () => {
-    const input = $(button.dataset.password), reveal = input.type === 'password';
-    input.type = reveal ? 'text' : 'password'; button.textContent = reveal ? 'Hide' : 'Show';
-    button.setAttribute('aria-label', reveal ? 'Hide password' : 'Show password');
-  };
-});
-const loginPassword = $('lPass');
-function updateCapsLockHint(event) {
-  const capsLockOn = typeof event.getModifierState === 'function' && event.getModifierState('CapsLock');
-  $('capsLockHint').classList.toggle('hide', !capsLockOn);
-}
-loginPassword.addEventListener('keydown', updateCapsLockHint);
-loginPassword.addEventListener('keyup', updateCapsLockHint);
-loginPassword.addEventListener('blur', () => $('capsLockHint').classList.add('hide'));
-
-$('regForm').onsubmit = async e => {
-  e.preventDefault();
-  if ($('rPass').value !== $('rConfirm').value) { say('authMsg','Password confirmation does not match.','err'); $('rConfirm').focus(); return; }
-  setAuthBusy('regForm', true, 'registerButtonLabel', 'Create your account', 'Creating account…');
-  say('authMsg','Creating your account…','warn');
-  try {
-    const d = await api('/api/auth/register', { auth: false, method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ full_name: $('rName').value, username: $('rUser').value, email: $('rEmail').value, password: $('rPass').value, role: $('rRole').value, expertise: $('rExp').value }) });
-    $('regForm').reset(); showAuth('login'); $('lUser').value = d.username;
-    say('authMsg', 'Account created. Sign in with your username or email.', 'ok'); $('lPass').focus();
-  } catch (err) { say('authMsg', err.message, 'err'); }
-  finally { setAuthBusy('regForm', false, 'registerButtonLabel', 'Create your account', 'Creating account…'); }
-};
-$('loginForm').onsubmit = async e => {
-  e.preventDefault();
-  if ($('loginForm').getAttribute('aria-busy') === 'true') return;
-  setAuthBusy('loginForm', true, 'loginButtonLabel', 'Sign in', 'Signing in…');
-  say('authMsg','Checking your account…','warn');
-  try {
-    const d = await api('/api/auth/login', { auth: false, method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: $('lUser').value, password: $('lPass').value }) });
-    token = d.token; sessionStorage.setItem('token', token); $('lPass').value = '';
-    await boot();
-  } catch (err) { say('authMsg', err.message, 'err'); }
-  finally { setAuthBusy('loginForm', false, 'loginButtonLabel', 'Sign in', 'Signing in…'); }
-};
-async function doLogout() {
-  try { if (token) await fetch(API + '/api/auth/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token } }); } catch (e) {}
-  token = null; user = null; project = null; sessionStorage.removeItem('token');
-  $('appView').classList.add('hide'); $('authView').classList.remove('hide'); $('who').classList.add('hide');
-}
-$('logoutBtn').onclick = doLogout;
-
-async function boot() {
-  if (!token) return;
-  try { user = await api('/api/auth/me'); }
-  catch (e) { token = null; user = null; sessionStorage.removeItem('token'); $('appView').classList.add('hide'); $('authView').classList.remove('hide'); $('who').classList.add('hide'); say('authMsg', 'Your session could not be verified. Please sign in again.', 'err'); return false; }
-  $('authView').classList.add('hide'); $('appView').classList.remove('hide'); $('who').classList.remove('hide');
-  $('whoText').textContent = user.username + ' (' + user.role.replace('_', ' ') + ')';
-  const mgr = ['project_manager', 'admin'].includes(user.role);
-  $('newProjCard').classList.toggle('hide', !mgr); $('genCard').classList.toggle('hide', !mgr); $('stallBtn').classList.toggle('hide', !mgr);
-  $('teamCard').classList.toggle('hide', !mgr);
-  $('profileCard').classList.toggle('hide', !['developer', 'qa_tester', 'admin'].includes(user.role));
-  $('releaseCard').classList.toggle('hide', !mgr);
-  $('adminCard').classList.toggle('hide', user.role !== 'admin');
-  $('releaseNav').classList.toggle('hide', !mgr); $('profileNav').classList.toggle('hide', !['developer','qa_tester','admin'].includes(user.role)); $('adminNav').classList.toggle('hide', user.role !== 'admin');
-  try {
-    await loadProjects();
-    if (project) await refreshProject();
-    else { renderArch(); renderBoard([]); fillTaskSelectors([]); renderRisk([], [], null); renderAgents([]); }
-    await loadDb();
-    await loadProfile(); await loadDevelopers(); if (user.role === 'admin') await loadUsers();
-    $('appMsg').replaceChildren();
-  } catch (e) { say('appMsg', 'You are signed in, but the workspace did not finish loading: ' + e.message, 'err'); }
-  return true;
-}
-
-/* ---------- projects ---------- */
-async function loadProjects() {
-  const list = await api('/api/projects');
-  if (project) project = list.find(p => p.id === project.id) || null;
-  if (!project && list.length) project = list[0];
-  const box = $('projList'); box.replaceChildren();
-  if (!list.length) {
-    const manager = user && ['project_manager', 'admin'].includes(user.role);
-    box.append(el('div', { class: 'msg' }, 'No projects yet. ', manager
-      ? el('a', { href: '#newProjCard' }, 'Create your first project above.')
-      : 'Ask your project manager to create a project and add you to its team.'));
-  }
-  for (const p of list) {
-    const d = el('div', { class: 'proj' + (project && project.id === p.id ? ' sel' : ''), onclick: () => selectProject(p) },
-      el('strong', {}, p.name),
-      el('div', { style: 'color:var(--mute);font-size:12px' }, 'owner: ' + p.owner));
-    box.append(d);
-  }
-}
-async function selectProject(p) { project = p; lastSrs = null; lastArch = null; lastArchSpec = ''; lastArchId = null; lastArchStatus = null; await loadProjects(); await refreshProject(); }
-$('projForm').onsubmit = async e => {
-  e.preventDefault();
-  try {
-    const p = await api('/api/projects', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: $('pName').value, description: $('pDesc').value }) });
-    $('pName').value = ''; $('pDesc').value = ''; project = { id: p.id, name: p.name };
-    await loadProjects(); await refreshProject(); await loadDb();
-  } catch (err) { alert(err.message); }
-};
-
-/* ---------- generate (FR1 / FR10) ---------- */
-$('loadExampleBtn').onclick = () => {
-  $('gText').value = 'Customers can register and sign in, browse and search active products, and place orders only for in-stock items. Take card payments through a hosted payment provider; store the amount in minor currency units and keep only the provider reference, never card numbers. Customers may view only their own orders. Staff can update order and delivery status. Payment callbacks must be verified and idempotent so a repeated callback cannot charge an order twice. Show clear empty, validation, payment-failure, and retry states.';
-  $('gText').focus();
-  say('genMsg', 'Online store example loaded. Review or edit it, then generate an architecture draft.', 'ok');
-};
-$('genForm').onsubmit = async e => {
-  e.preventDefault();
-  if (!project) return say('genMsg', 'Select or create a project first.', 'err');
-  const fd = new FormData(); fd.append('text', $('gText').value);
-  if ($('gFile').files[0]) fd.append('file', $('gFile').files[0]);
-  say('genMsg', 'Generating architecture for review...', 'ok');
-  try {
-    watchAgentRuns();
-    const d = await api('/api/projects/' + project.id + '/generate', { method: 'POST', body: fd });
-    lastArch = d.architecture; lastArchSpec = d.specification_text || ''; lastArchId = d.architecture_id; lastArchStatus = d.status; lastSrs = d.srs_id;
-    $('editDdl').value = lastArch.ddl; $('editErd').value = lastArch.erd_mermaid || ''; $('editEndpoints').value = JSON.stringify(lastArch.endpoints, null, 2); $('editMermaid').value = lastArch.mermaid;
-    say('genMsg', d.notice || 'Architecture saved. Review and approve it before sprint generation.', d.used_fallback ? 'warn' : 'ok');
-    renderArch(); await pollAgents(); await loadDb();
-  } catch (err) { say('genMsg', err.message, 'err'); }
-  finally { if (agentTimer) { clearInterval(agentTimer); agentTimer = null; } }
-};
-document.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; renderArch(); });
-function renderArch() {
-  const box = $('archBox'), review = $('archReview'), diagram = $('archDiagram');
-  const status = $('archStatus'), requirement = $('archRequirement');
-  box.replaceChildren(); diagram.replaceChildren();
-  $('dlPdfBtn').disabled = !project; $('dlMdBtn').disabled = !project;
-  requirement.classList.toggle('hide', !lastArch || !lastArchSpec);
-  $('archRequirementText').textContent = lastArchSpec;
-  if (!lastArch) {
-    status.classList.add('hide'); review.classList.add('hide');
-    let title, copy, action = null;
-    if (!project && user && ['project_manager', 'admin'].includes(user.role)) {
-      title = 'Create a project to begin';
-      copy = 'A project gives your architecture, sprint tasks, team, and risk data a shared workspace.';
-      action = el('a', { class: 'empty-action', href: '#newProjCard' }, 'Create a project');
-    } else if (!project) {
-      title = 'No project is assigned yet';
-      copy = 'Ask your project manager to create a project and add you to its team.';
-    } else if (user && ['project_manager', 'admin'].includes(user.role)) {
-      title = 'Generate this project’s architecture';
-      copy = 'Enter a feature requirement in AI Workspace. Review the generated schema, endpoints, and flowchart, then approve it to create sprint tasks.';
-      action = el('a', { class: 'empty-action', href: '#genCard' }, 'Open AI Workspace');
-    } else {
-      title = 'Architecture is not ready yet';
-      copy = 'Your project manager can generate and approve an architecture to create sprint tasks.';
-    }
-    const state = el('div', { class: 'empty-state' }, el('h3', {}, title), el('p', {}, copy));
-    if (action) state.append(action);
-    box.append(state);
-    return;
-  }
-  status.className = 'msg ' + (lastArchStatus === 'approved' ? 'ok' : 'warn');
-  status.textContent = lastArchStatus === 'approved'
-    ? 'Architecture approved · Sprint tasks are generated from this reviewed plan.'
-    : 'Architecture draft saved · Review the schema, endpoints, and flowchart, then approve it to create sprint tasks.';
-  review.classList.toggle('hide', lastArchStatus !== 'pending_review');
-  if (tab === 'overview') {
-    const summary = el('div', { class: 'arch-summary' },
-      el('h3', {}, 'Solution overview'),
-      el('p', {}, lastArch.overview || 'Review the proposed components and confirm the assumptions with the product owner.'));
-    const grid = el('div', { class: 'component-grid' });
-    for (const component of (lastArch.components || [])) {
-      grid.append(el('div', { class: 'component-card' }, el('strong', {}, component.name), el('span', {}, component.responsibility)));
-    }
-    if (grid.childNodes.length) summary.append(grid);
-    const notes = [...(lastArch.assumptions || []).map(text => 'Assumption: ' + text),
-      ...(lastArch.security_considerations || []).map(text => 'Security: ' + text)];
-    if (notes.length) {
-      const details = el('details', { class: 'arch-requirement' }, el('summary', {}, 'Review assumptions and security notes'));
-      const list = el('ul', { class: 'arch-assumptions' });
-      for (const note of notes) list.append(el('li', {}, note));
-      details.append(list); summary.append(details);
-    }
-    box.append(summary);
-  } else if (tab === 'ddl') box.append(el('pre', {}, lastArch.ddl || 'No SQL schema was generated.'));
-  else if (tab === 'erd') {
-    renderMermaidDiagram(lastArch.erd_mermaid || '', diagram);
-    box.append(el('details', { class: 'arch-requirement' }, el('summary', {}, 'Show ER diagram source'), el('pre', {}, lastArch.erd_mermaid || 'No ER diagram source was generated.')));
-  }
-  else if (tab === 'mer') {
-    renderMermaidDiagram(lastArch.mermaid || '', diagram);
-    box.append(el('details', { class: 'arch-requirement' }, el('summary', {}, 'Show Mermaid source'), el('pre', {}, lastArch.mermaid || 'No flowchart source was generated.')));
-  } else {
-    const t = el('table', {}, el('tr', {}, el('th', {}, 'Method'), el('th', {}, 'Path'), el('th', {}, 'Purpose')));
-    for (const x of (lastArch.endpoints || [])) t.append(el('tr', {}, el('td', {}, x.method), el('td', {}, x.path), el('td', {}, x.summary)));
-    box.append(t);
-  }
-}
-function renderMermaidDiagram(source, target) {
-  const nodes = new Map(), edges = [], edgeKeys = new Set();
-  const nodePattern = /([A-Za-z][A-Za-z0-9_-]*)\s*(?:\[\(([^)]+)\)\]|\(\(([^)]+)\)\)|\[([^\]]+)\]|\(([^)]+)\)|\{([^}]+)\})/g;
-  const edgePattern = /([A-Za-z][A-Za-z0-9_-]*)\s*(?:-->|==>|-\.->)\s*([A-Za-z][A-Za-z0-9_-]*)/g;
-  for (const line of String(source || '').split(/\r?\n/)) {
-    if (/^\s*(flowchart|graph|subgraph|end\b|classDef|class\s)/i.test(line)) continue;
-    let match;
-    while ((match = nodePattern.exec(line))) {
-      const label = (match[2] || match[3] || match[4] || match[5] || match[6] || match[1]).trim().replace(/[<>]/g, '');
-      if (nodes.size < 40) nodes.set(match[1], label.slice(0, 140));
-    }
-    nodePattern.lastIndex = 0;
-    while ((match = edgePattern.exec(line))) {
-      const key = match[1] + '>' + match[2];
-      if (!edgeKeys.has(key) && edges.length < 80) { edgeKeys.add(key); edges.push([match[1], match[2]]); }
-      if (!nodes.has(match[1])) nodes.set(match[1], match[1].replace(/[-_]/g, ' '));
-      if (!nodes.has(match[2])) nodes.set(match[2], match[2].replace(/[-_]/g, ' '));
-    }
-    edgePattern.lastIndex = 0;
-  }
-  if (nodes.size < 1) {
-    target.append(el('div', { class: 'msg warn' }, 'This diagram does not contain any renderable tables or steps. The source remains available below for review.'));
-    return;
-  }
-  const outgoing = new Map([...nodes.keys()].map(id => [id, []]));
-  const incoming = new Map([...nodes.keys()].map(id => [id, 0]));
-  for (const [from, to] of edges) {
-    outgoing.get(from).push(to);
-    incoming.set(to, (incoming.get(to) || 0) + 1);
-  }
-  const rank = new Map([...nodes.keys()].map(id => [id, 0]));
-  const queue = [...nodes.keys()].filter(id => incoming.get(id) === 0);
-  const visited = new Set();
-  while (queue.length) {
-    const id = queue.shift(); visited.add(id);
-    for (const next of outgoing.get(id) || []) {
-      rank.set(next, Math.max(rank.get(next) || 0, (rank.get(id) || 0) + 1));
-      incoming.set(next, incoming.get(next) - 1);
-      if (incoming.get(next) === 0) queue.push(next);
-    }
-  }
-  const maxRank = Math.max(0, ...rank.values());
-  for (const id of nodes.keys()) if (!visited.has(id) && incoming.get(id) > 0) rank.set(id, Math.max(rank.get(id) || 0, maxRank));
-  const levels = new Map();
-  for (const id of nodes.keys()) {
-    const key = rank.get(id) || 0;
-    if (!levels.has(key)) levels.set(key, []);
-    levels.get(key).push(id);
-  }
-  const sortedLevels = [...levels.keys()].sort((a, b) => a - b);
-  const nodeWidth = 216, nodeHeight = 68, columnGap = 34, rowGap = 76;
-  const widest = Math.max(...[...levels.values()].map(group => group.length));
-  const width = Math.max(720, 64 + widest * nodeWidth + Math.max(0, widest - 1) * columnGap);
-  const height = Math.max(210, 90 + sortedLevels.length * (nodeHeight + rowGap));
-  const positions = new Map();
-  sortedLevels.forEach((level, layer) => {
-    const group = levels.get(level), total = group.length * nodeWidth + (group.length - 1) * columnGap;
-    const left = (width - total) / 2;
-    group.forEach((id, index) => positions.set(id, {
-      x: left + index * (nodeWidth + columnGap) + nodeWidth / 2,
-      y: 48 + layer * (nodeHeight + rowGap) + nodeHeight / 2
-    }));
-  });
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  const markerId = 'flow-arrow-' + Math.random().toString(36).slice(2, 9);
-  svg.setAttribute('viewBox', '0 0 ' + width + ' ' + height);
-  svg.setAttribute('width', String(width)); svg.setAttribute('height', String(height));
-  svg.setAttribute('class', 'flow-svg'); svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', 'Generated architecture flowchart with ' + nodes.size + ' steps');
-  svg.style.width = width + 'px'; svg.style.maxWidth = 'none';
-  const defs = document.createElementNS(svg.namespaceURI, 'defs');
-  const marker = document.createElementNS(svg.namespaceURI, 'marker');
-  marker.setAttribute('id', markerId); marker.setAttribute('markerWidth', '8'); marker.setAttribute('markerHeight', '8');
-  marker.setAttribute('refX', '6'); marker.setAttribute('refY', '3'); marker.setAttribute('orient', 'auto');
-  const arrow = document.createElementNS(svg.namespaceURI, 'path');
-  arrow.setAttribute('d', 'M0,0 L0,6 L7,3 z'); arrow.setAttribute('fill', '#7b849a'); marker.append(arrow); defs.append(marker); svg.append(defs);
-  for (const [from, to] of edges) {
-    const a = positions.get(from), b = positions.get(to); if (!a || !b) continue;
-    const startY = a.y + nodeHeight / 2, endY = b.y - nodeHeight / 2;
-    const middleY = endY > startY ? startY + (endY - startY) / 2 : startY + 30;
-    const path = document.createElementNS(svg.namespaceURI, 'path');
-    path.setAttribute('d', 'M ' + a.x + ' ' + startY + ' V ' + middleY + ' H ' + b.x + ' V ' + endY);
-    path.setAttribute('class', 'flow-edge'); path.setAttribute('marker-end', 'url(#' + markerId + ')'); svg.append(path);
-  }
-  for (const [id, label] of nodes) {
-    const point = positions.get(id), rect = document.createElementNS(svg.namespaceURI, 'rect');
-    rect.setAttribute('x', String(point.x - nodeWidth / 2)); rect.setAttribute('y', String(point.y - nodeHeight / 2));
-    rect.setAttribute('width', String(nodeWidth)); rect.setAttribute('height', String(nodeHeight));
-    rect.setAttribute('rx', '12'); rect.setAttribute('class', 'flow-node'); svg.append(rect);
-    const text = document.createElementNS(svg.namespaceURI, 'text');
-    text.setAttribute('x', String(point.x)); text.setAttribute('y', String(point.y));
-    text.setAttribute('text-anchor', 'middle'); text.setAttribute('class', 'flow-label');
-    const words = label.split(/\s+/), lines = []; let current = '';
-    for (const word of words) {
-      if (current && (current + ' ' + word).length > 27) { lines.push(current); current = word; }
-      else current = current ? current + ' ' + word : word;
-    }
-    if (current) lines.push(current);
-    const display = lines.slice(0, 3), lineHeight = 17, firstY = point.y - ((display.length - 1) * lineHeight) / 2 + 4;
-    display.forEach((line, index) => {
-      const tspan = document.createElementNS(svg.namespaceURI, 'tspan');
-      tspan.setAttribute('x', String(point.x)); tspan.setAttribute('y', String(firstY + index * lineHeight));
-      tspan.textContent = line; text.append(tspan);
-    });
-    svg.append(text);
-  }
-  target.append(el('div', { class: 'flow-wrap' }, svg));
-}
-async function loadArchitecture() {
-  if (!project) return;
-  try {
-    const row = await api('/api/projects/' + project.id + '/architectures/latest');
-    if (!row) { lastArch = null; lastArchSpec = ''; lastArchId = null; lastArchStatus = null; renderArch(); return; }
-    lastArch = row.architecture; lastArchSpec = row.specification_text || ''; lastArchId = row.id; lastArchStatus = row.status;
-    $('editDdl').value = lastArch.ddl; $('editErd').value = lastArch.erd_mermaid || ''; $('editEndpoints').value = JSON.stringify(lastArch.endpoints, null, 2); $('editMermaid').value = lastArch.mermaid;
-    renderArch();
-  } catch (err) { say('appMsg', 'Could not load the latest architecture: ' + err.message, 'err'); }
-}
-$('saveArchBtn').onclick = async () => {
-  if (!lastArchId) return;
-  try {
-    const endpoints = JSON.parse($('editEndpoints').value);
-    const data = await api('/api/architectures/' + lastArchId, { method:'PUT', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({ ddl:$('editDdl').value, erd_mermaid:$('editErd').value, endpoints, mermaid:$('editMermaid').value }) });
-    lastArch = data.architecture; say('archReviewMsg','Architecture edits saved.','ok'); renderArch();
-  } catch (err) { say('archReviewMsg',err.message,'err'); }
-};
-$('approveArchBtn').onclick = async () => {
-  if (!lastArchId) return;
-  $('approveArchBtn').disabled = true; say('archReviewMsg','Generating tasks from the approved architecture…','warn'); watchAgentRuns();
-  try {
-    const data = await api('/api/architectures/' + lastArchId + '/approve', { method:'POST' });
-    lastArch = data.architecture; lastArchStatus = 'approved';
-    say('genMsg',data.notice || 'Agents 2–4 completed from the approved architecture.','ok');
-    await refreshProject(); await loadDb();
-  } catch (err) { say('archReviewMsg',err.message,'err'); }
-  finally { $('approveArchBtn').disabled = false; if (agentTimer) { clearInterval(agentTimer); agentTimer = null; } await pollAgents(); }
-};
-async function loadProjectMembers() {
-  if (!project || !['project_manager','admin'].includes(user.role)) return;
-  try {
-    const rows = await api('/api/projects/' + project.id + '/members'), box = $('memberBox'); box.replaceChildren();
-    if (!rows.length) box.append(el('div',{class:'msg'},'No project members yet.'));
-    for (const row of rows) box.append(el('div',{class:'msg'},row.full_name + ' (@' + row.username + ') · ' + row.role));
-  } catch (err) { say('memberMsg',err.message,'err'); }
-}
-$('memberForm').onsubmit = async e => {
-  e.preventDefault(); if(!project) return;
-  try { await api('/api/projects/' + project.id + '/members',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:$('memberUsername').value})});
-    $('memberUsername').value=''; say('memberMsg','Project member added.','ok'); await loadProjectMembers(); await loadProjects();
-  } catch(err) { say('memberMsg',err.message,'err'); }
-};
-async function downloadSrs(format) {
-  if (!project) return;
-  try {
-    const rows = await api('/api/projects/' + project.id + '/srs');
-    if (!rows.length) return say('srsMsg', 'Generate an architecture draft first; the SRS is created with it.', 'warn');
-    const id = rows[0].id;
-    const suffix = format === 'pdf' ? '.pdf' : '';
-    const response = await fetch(API + '/api/srs/' + id + '/download' + suffix, {
-      headers: { Authorization: 'Bearer ' + token }
-    });
-    if (!response.ok) {
-      let message = 'The SRS could not be downloaded.';
-      try { const body = await response.json(); message = body.detail || message; } catch (e) {}
-      throw new Error(message);
-    }
-    const url = URL.createObjectURL(await response.blob());
-    const slug = project.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'project';
-    const a = el('a', { href: url, download: slug + '-srs' + (format === 'pdf' ? '.pdf' : '.md') });
-    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
-    say('srsMsg', 'SRS ' + format.toUpperCase() + ' downloaded.', 'ok');
-  } catch (err) { say('srsMsg', err.message, 'err'); }
-}
-$('dlPdfBtn').onclick = () => downloadSrs('pdf');
-$('dlMdBtn').onclick = () => downloadSrs('md');
-
-/* ---------- task breakdown + persistent Kanban (FR2 / FR6) ---------- */
-const STATUSES = [['todo','To Do'],['in_progress','In Progress'],['in_review','In Review'],['done','Done']];
-async function refreshProject() {
-  if (!project) return;
-  await loadArchitecture();
-  if (['project_manager','admin'].includes(user.role)) await loadProjectMembers();
-  const tasks = await api('/api/projects/' + project.id + '/tasks'); loadedTasks = tasks;
-  const tb = $('taskBox'); tb.replaceChildren();
-  if (!tasks.length) tb.append(el('div', { class: 'msg warn' }, ['project_manager','admin'].includes(user.role)
-    ? 'No sprint tasks yet. Review and approve an architecture draft to create them.'
-    : 'No sprint tasks are available yet. Your project manager can generate and approve an architecture.'));
-  else {
-    const t = el('table', {}, el('tr', {}, ...['#', 'Task', 'Role', 'Pts', 'Status', 'Assignee', 'Actions'].map(h => el('th', {}, h))));
-    for (const x of tasks) t.append(el('tr', {}, el('td', {}, x.id), el('td', {}, x.title), el('td', {}, x.role), el('td', {}, x.story_points), el('td', {}, el('span', { class: 'pill' }, x.status)), el('td', {}, x.assignee || '-'), el('td', {}, el('button', { class:'ghost', onclick: () => editTask(x) }, 'Edit'))));
-    tb.append(t);
-  }
-  renderBoard(tasks); fillTaskSelectors(tasks);
-  const [alerts, prs, risk] = await Promise.all([
-    api('/api/projects/' + project.id + '/risk-alerts'),
-    api('/api/projects/' + project.id + '/pull-requests'),
-    api('/api/projects/' + project.id + '/risk/latest')
-  ]);
-  renderRisk(alerts, prs, risk);
-  await pollAgents();
-}
-function renderBoard(tasks) {
-  const box = $('boardBox'); box.replaceChildren();
-  if (!tasks.length) box.append(el('div', { class: 'msg warn kanban-empty' }, ['project_manager','admin'].includes(user.role)
-    ? 'No sprint tasks yet. Generate an architecture in AI Workspace, review it, then approve it to populate this board.'
-    : 'No sprint tasks are available yet. Your project manager can generate and approve an architecture.'));
-  for (const [status, label] of STATUSES) {
-    const column = el('div', { class:'kan-col', 'data-status':status });
-    column.append(el('h3', {}, label + ' (' + tasks.filter(t => t.status === status).length + ')'));
-    column.ondragover = e => e.preventDefault();
-    column.ondrop = async e => { e.preventDefault(); const id = Number(e.dataTransfer.getData('text/plain')); await moveTask(id, status); };
-    for (const task of tasks.filter(t => t.status === status)) {
-      const card = el('div', { class:'task-card', draggable:'true' },
-        el('strong', {}, task.title), el('small', {}, task.role + ' · ' + task.story_points + ' pts · ' + (task.assignee || 'unassigned')),
-        el('div', { class:'muted' }, 'Acceptance: ' + (task.acceptance_criteria || 'Not specified')),
-        el('div', {}, el('button', { class:'ghost', onclick: () => editTask(task) }, 'Edit'),
-          el('button', { class:'ghost', onclick: () => reportBug(task) }, 'Report bug')));
-      card.ondragstart = e => e.dataTransfer.setData('text/plain', String(task.id));
-      column.append(card);
-    }
-    box.append(column);
-  }
-}
-function fillTaskSelectors(tasks) {
-  const matchChoices = tasks;
-  const prChoices = tasks.filter(t => ['in_progress','in_review'].includes(t.status));
-  for (const [id, choices, placeholder] of [
-    ['matchTask', matchChoices, !project ? 'Select a project first' : !tasks.length ? 'No tasks yet — approve an architecture first' : 'Choose a task to rank'],
-    ['prTask', prChoices, !project ? 'Select a project first' : !tasks.length ? 'No tasks yet — approve an architecture first' : 'No in-progress tasks yet']
-  ]) {
-    const select = $(id), selected = select.value;
-    select.replaceChildren(el('option', { value:'' }, placeholder));
-    for (const task of choices) select.append(el('option', { value:task.id }, '#' + task.id + ' · ' + task.title));
-    if ([...select.options].some(o => o.value === selected)) select.value = selected;
-    select.disabled = !choices.length;
-  }
-  $('matchHint').textContent = !project
-    ? 'Select a project to see its sprint tasks.'
-    : !tasks.length
-      ? 'Approve an architecture draft to create tasks, then rank developers by their saved skills.'
-      : 'Choose a task to see the top 2 available developers by skill fit and workload.';
-  $('matchBtn').disabled = !project || !matchChoices.length || !$('matchTask').value;
-  $('prSubmitBtn').disabled = !project || !prChoices.length || !$('prTask').value;
-}
-$('matchTask').onchange = () => { $('matchBtn').disabled = !$('matchTask').value; $('matchBox').replaceChildren(); };
-$('prTask').onchange = () => { $('prSubmitBtn').disabled = !$('prTask').value; };
-async function moveTask(id, status) {
-  try {
-    const result = await api('/api/tasks/' + id, { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({status}) });
-    if (result.automatic_release_notes) {
-      lastReleaseId = result.automatic_release_notes.id;
-      $('releaseBox').textContent = result.automatic_release_notes.content;
-      say('releaseMsg', 'Release notes generated automatically because every sprint task is Done.', 'ok');
-    }
-    say('taskMsg', result.automatic_release_notes ? 'Task status saved. Sprint completed and release notes generated.' : 'Task status saved.', 'ok');
-    await refreshProject(); await loadDb();
-  } catch (err) { say('taskMsg', err.message, 'err'); }
-}
-async function reportBug(task) {
-  const title = prompt('Bug title'); if (!title) return;
-  const description = prompt('Steps to reproduce and observed result'); if (!description) return;
-  try {
-    await api('/api/tasks/' + task.id + '/bugs',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title,description})});
-    say('taskMsg','Bug report saved to this task.','ok');
-  } catch(err) { say('taskMsg',err.message,'err'); }
-}
-async function editTask(task) {
-  const title = prompt('Task title', task.title); if (title === null) return;
-  const points = Number(prompt('Fibonacci story points (1, 2, 3, 5, 8, 13)', task.story_points));
-  if (!points) return;
-  try { await api('/api/tasks/' + task.id, { method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({title,story_points:points}) });
-    say('taskMsg', 'Task updated in SQLite.', 'ok'); await refreshProject();
-  } catch (err) { say('taskMsg', err.message, 'err'); }
-}
-$('matchBtn').onclick = async () => {
-  const taskId = Number($('matchTask').value); if (!taskId) return say('matchBox','Choose a task first.','err');
-  try {
-    const matches = await api('/api/tasks/' + taskId + '/matches'); const box = $('matchBox'); box.replaceChildren();
-    if (!matches.length) return box.append(el('div',{class:'msg warn'},'No available developers with saved skills were found. Add registered developers to this project and ask them to complete My Skills.'));
-    const table = el('table',{},el('tr',{},...['Rank','Developer','Skill fit','Evidence and gaps','Current workload','Action'].map(h=>el('th',{},h))));
-    matches.forEach((m,i)=>{
-      const evidence = [
-        m.matched_skills && m.matched_skills.length ? 'Matches: ' + m.matched_skills.join(', ') : 'No direct skill overlap',
-        m.missing_skills && m.missing_skills.length ? 'Gaps: ' + m.missing_skills.join(', ') : '',
-        m.evidence_sources && m.evidence_sources.length ? 'Sources: ' + m.evidence_sources.join(', ') : 'No saved evidence'
-      ].filter(Boolean).join(' · ');
-      const workload = (m.open_tasks || 0) + ' open task' + (m.open_tasks === 1 ? '' : 's') + ' · ' + (m.experience_years || 0) + ' yrs experience';
-      table.append(el('tr',{},el('td',{},i+1),el('td',{},m.full_name+' (@'+m.username+')'),
-        el('td',{},m.compatibility+'%'),el('td',{},evidence),el('td',{},workload),
-        el('td',{},['project_manager','admin'].includes(user.role)?el('button',{class:'ghost',onclick:()=>assignTask(taskId,m.developer_id)},'Assign'):'')));
-    });
-    box.append(table);
-  } catch(err) { say('matchBox',err.message,'err'); }
-};
-async function assignTask(taskId, developerId) {
-  try { const d=await api('/api/tasks/'+taskId+'/assign',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({developer_id:developerId})});
-    say('matchBox','Assigned with '+d.compatibility+'% skill fit: '+d.explanation,'ok'); await refreshProject();
-  } catch(err) { say('matchBox',err.message,'err'); }
-}
-
-/* ---------- PR records + explainable Risk Radar (FR4 / FR5) ---------- */
-function renderRisk(alerts, prs, risk) {
-  $('riskScore').textContent = risk ? risk.risk_score + '%' : '—';
-  $('riskScore').style.color = risk && risk.risk_score > 70 ? 'var(--bad)' : 'var(--ok)';
-  const factors = risk && risk.factors;
-  if (factors) {
-    const source = risk.risk_source === 'deepseek_model_estimate_uncalibrated'
-      ? 'Score source: DeepSeek model estimate (uncalibrated; validate against sprint outcomes).'
-      : 'Score source: documented rule-based fallback.';
-    const formula = factors.formula || factors.rule_formula || 'not available';
-    $('riskFactors').textContent = [
-      source,
-      'Open PRs: ' + factors.open_pending_pr_count + '; waiting >48h: ' + factors.stalled_pr_count +
-        '; unfinished points: ' + factors.unfinished_story_points + '; days left: ' + factors.days_remaining,
-      'Rule factors: ' + formula,
-      risk.recommendation ? 'Recommendation: ' + risk.recommendation : ''
-    ].filter(Boolean).join('\n');
-    $('riskFactors').classList.add('risk-detail');
-    const recommendation = $('riskRecommendation');
-    recommendation.className = 'msg ' + (risk.risk_score > 70 ? 'err' : 'ok');
-    recommendation.textContent = (risk.risk_score > 70 ? 'Recommended next action: ' : 'Sprint guidance: ') + (risk.recommendation || 'Review current sprint activity and reassess after updates.');
-  } else {
-    $('riskFactors').textContent = 'No risk assessment yet.';
-    $('riskFactors').classList.remove('risk-detail');
-    $('riskRecommendation').classList.add('hide');
-  }
-  const prBox=$('prBox'); prBox.replaceChildren();
-  for (const pr of prs) {
-    const row=el('div',{class:'msg '+(pr.state==='open'?'warn':'ok')},
-      'PR '+pr.pr_number+' · '+pr.title+' · '+pr.review_status+' · '+pr.hours_waiting+'h waiting · '+pr.source);
-    if (['project_manager','admin'].includes(user.role) && pr.state==='open') {
-      const btn=el('button',{class:'ghost',onclick:()=>reviewPr(pr.id)},'Mark In Review'); row.append(btn);
-    }
-    prBox.append(row);
-  }
-  const ab=$('alertBox'); ab.replaceChildren();
-  if (!alerts.length) ab.append(el('div',{class:'msg'},'No risk alerts.'));
-  for (const a of alerts) {
-    const row=el('div',{class:'msg '+(a.status==='open'?'err':'ok')},(a.status==='open'?'HIGH RISK: ':'RESOLVED: ')+a.bottleneck_entity+' | '+a.risk_score+'%');
-    if (a.remediation_action) row.append(el('div',{},a.remediation_action));
-    if (a.status==='open' && ['project_manager','admin'].includes(user.role)) row.append(el('button',{class:'warn',onclick:()=>remediate(a.id)},'Auto-Remediate Bottleneck'));
-    ab.append(row);
-  }
-}
-$('prForm').onsubmit = async e => {
-  e.preventDefault(); if(!project) return;
-  try { await api('/api/projects/'+project.id+'/pull-requests',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({task_id:Number($('prTask').value),title:$('prTitle').value})});
-    $('prTitle').value=''; say('prMsg','PR record saved and sprint risk recalculated.','ok'); await refreshProject(); await loadDb();
-  } catch(err) { say('prMsg',err.message,'err'); }
-};
-async function reviewPr(id) {
-  try { await api('/api/pull-requests/'+id+'/review',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({review_status:'in_review'})}); await refreshProject(); }
-  catch(err) { say('prMsg',err.message,'err'); }
-}
-$('assessRiskBtn').onclick=async()=>{
-  if(!project) return;
-  try { const d=await api('/api/projects/'+project.id+'/risk/assess',{method:'POST'}); say('remMsg','Risk recalculated at '+d.risk_score+'%. '+d.recommendation,d.high_risk?'warn':'ok'); await refreshProject(); await loadDb(); }
-  catch(err) { say('remMsg',err.message,'err'); }
-};
-$('stallBtn').onclick = async () => {
-  if (!project) return;
-  try { const d=await api('/api/projects/' + project.id + '/simulate-stall', { method: 'POST' }); say('remMsg','Demo PR created; current risk is '+d.risk_score+'%.','warn'); await refreshProject(); await loadDb(); }
-  catch (err) { say('remMsg', err.message, 'err'); }
-};
-async function remediate(id) {
-  try {
-    const d = await api('/api/risk-alerts/' + id + '/remediate', { method: 'POST' });
-    say('remMsg', 'Risk ' + d.risk_before + '% -> ' + d.risk_after + '%. ' + d.actions.join('; '), d.high_risk?'warn':'ok');
-    await refreshProject(); await loadDb();
-  } catch (err) { say('remMsg', err.message, 'err'); }
-}
-
-/* ---------- live agent execution logs (FR7) ---------- */
-function renderAgents(rows) {
-  const box=$('agentBox'); box.replaceChildren();
-  if(!rows.length) return box.append(el('div',{class:'msg'},'No agent run for this project yet. Generate an architecture draft to begin.'));
-  const statusLabels = {completed:'Completed',running:'In progress',queued:'Waiting for approval',failed:'Needs attention'};
-  const purposes = {
-    'Architecture Agent':'Turns the requirement into a solution overview, data model, API contract, and flowchart.',
-    'Task Sizing Agent':'Builds role-based, testable work items from the approved architecture.',
-    'Skill Matching Agent':'Ranks available developers using saved skills, evidence, and current workload.',
-    'Risk Radar Agent':'Uses saved sprint and review facts to identify likely delivery pressure and next actions.'
-  };
-  for(const row of rows) {
-    const status = statusLabels[row.status] || row.status;
-    const agent=el('div',{class:'agent'},
-      el('div',{class:'agent-heading'},el('strong',{},row.agent_name),el('span',{class:'agent-status '+row.status},status)),
-      el('small',{class:'agent-purpose'},purposes[row.agent_name] || ''),
-      el('div',{class:'progress',role:'progressbar','aria-label':row.agent_name+' progress','aria-valuemin':'0','aria-valuemax':'100','aria-valuenow':row.progress},
-        el('span',{style:'width:'+row.progress+'%'})),
-      el('small',{},row.message || 'Stage is waiting for work.'),
-      row.used_fallback ? el('span',{class:'agent-fallback'},'Fallback used') : '');
-    if(row.error) agent.append(el('small',{class:'agent-error'},row.error));
-    box.append(agent);
-  }
-}
-async function pollAgents() {
-  if(!project) return false;
-  try { const rows=await api('/api/projects/'+project.id+'/agents'); renderAgents(rows);
-    return rows.length>0 && rows.every(x=>['completed','failed'].includes(x.status));
-  } catch(e) { return false; }
-}
-function watchAgentRuns() {
-  if(agentTimer) clearInterval(agentTimer);
-  agentTimer=setInterval(async()=>{ if(await pollAgents()){clearInterval(agentTimer);agentTimer=null;} },900);
-}
-
-/* ---------- profile, release notes and administration ---------- */
-async function loadProfile() {
-  if(!user || !['developer','qa_tester','admin'].includes(user.role)) return;
-  try {
-    const devs=await api('/api/developers'); const me=devs.find(d=>d.id===user.id);
-    if(me) { $('profileName').value=me.full_name; $('profileYears').value=me.experience_years; $('profileAvailability').value=me.availability;
-      $('profileSkills').value=me.skills.map(s=>s.skill).join(', '); $('githubUsername').value=me.github_username || ''; }
-  } catch(e) {}
-}
-$('syncGithubSkillsBtn').onclick=async()=>{
-  const github_username=$('githubUsername').value.trim();
-  if(!github_username) return say('githubSyncMsg','Enter a public GitHub username first.','err');
-  try {
-    const result=await api('/api/developers/me/github-sync',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({github_username})});
-    $('githubUsername').value=result.github_username;
-    say('githubSyncMsg','Imported '+result.imported_count+' skill signals from '+result.repository_count+' public repositories. These are evidence signals, not verified proficiency.','ok');
-    await loadDevelopers();
-  } catch(err) { say('githubSyncMsg',err.message,'err'); }
-};
-$('profileForm').onsubmit=async e=>{
-  e.preventDefault();
-  const skills=$('profileSkills').value.split(',').map(s=>s.trim()).filter(Boolean);
-  try { await api('/api/developers/me/profile',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({full_name:$('profileName').value,github_username:$('githubUsername').value,experience_years:Number($('profileYears').value),availability:$('profileAvailability').value,skills})});
-    say('profileMsg','Developer profile and skills saved.','ok'); await loadDevelopers();
-  } catch(err) { say('profileMsg',err.message,'err'); }
-};
-async function loadDevelopers() {
-  try { const rows=await api('/api/developers'); const box=$('developerList'); box.replaceChildren();
-    if(!rows.length) return;
-    box.append(el('h3',{},'Registered developer skills'));
-    for(const d of rows) { const line=el('div',{class:'msg'},d.full_name+' · '+d.availability+' · '+d.experience_years+' years');
-      if(d.github_username) line.append(el('span',{class:'skill-chip'},'GitHub: '+d.github_username));
-      for(const s of d.skills) line.append(el('span',{class:'skill-chip'},s.skill+' ('+s.proficiency+'/5 · '+s.source+')')); box.append(line); }
-  } catch(e) {}
-}
-$('releaseBtn').onclick=async()=>{
-  if(!project) return say('releaseMsg','Select a project first.','err');
-  try { const d=await api('/api/projects/'+project.id+'/release-notes',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({})});
-    lastReleaseId=d.id; $('releaseBox').textContent=d.content; say('releaseMsg','Preview generated from '+d.task_count+' completed tasks.','ok'); await loadDb();
-  } catch(err) { say('releaseMsg',err.message,'err'); }
-};
-$('releaseDownloadBtn').onclick=async()=>{
-  try { if(!lastReleaseId && project){const latest=await api('/api/projects/'+project.id+'/release-notes');if(latest)lastReleaseId=latest.id;}
-    if(!lastReleaseId) return say('releaseMsg','Generate release notes first.','err');
-    const r=await fetch(API+'/api/release-notes/'+lastReleaseId+'/download',{headers:{Authorization:'Bearer '+token}});
-    if(!r.ok) throw new Error('Release notes download failed.'); const blob=await r.blob(); const url=URL.createObjectURL(blob);
-    const a=el('a',{href:url,download:'sprintops-release-notes.md'});document.body.append(a);a.click();a.remove();URL.revokeObjectURL(url);
-  } catch(err) { say('releaseMsg',err.message,'err'); }
-};
-async function loadUsers() {
-  try { const rows=await api('/api/users'); const box=$('userBox'); box.replaceChildren();
-    const table=el('table',{},el('tr',{},...['User','Email','Role','Update role'].map(h=>el('th',{},h))));
-    for(const row of rows){const choice=el('select',{});for(const [value,label] of [['admin','Admin'],['project_manager','Project Manager'],['developer','Developer'],['qa_tester','QA Tester']])choice.append(el('option',{value},label));choice.value=row.role;
-      table.append(el('tr',{},el('td',{},row.full_name+' (@'+row.username+')'),el('td',{},row.email),el('td',{},row.role),el('td',{},choice,el('button',{class:'ghost',onclick:async()=>{try{await api('/api/users/'+row.id+'/role',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:choice.value})});say('profileMsg','Role updated.','ok');await loadUsers();}catch(err){say('profileMsg',err.message,'err');}}},'Save'))));}
-    box.append(table);
-  } catch(e) { box.replaceChildren(el('div',{class:'msg err'},e.message)); }
-}
-
-/* ---------- DB proof ---------- */
-async function loadDb() {
-  try {
-    const d = await api('/api/db/summary'); const box = $('dbBox'); box.replaceChildren();
-    for (const [k, v] of Object.entries(d)) box.append(el('div', {}, k + ': ', el('strong', {}, v)));
-  } catch (e) {}
-}
-$('dbBtn').onclick = loadDb;
-
-showAuth('login'); boot();
-
-</script>
+<script src="/app.js"></script>
 </body>
 </html>
